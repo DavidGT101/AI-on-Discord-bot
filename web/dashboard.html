@@ -1,0 +1,3620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeminiOnDiscord — Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-canvas: #090a0e;
+      --bg-sidebar: #0c0e13;
+      --bg-surface: #11141b;
+      --bg-elevated: #171b24;
+      --bg-hover: #1d222e;
+
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-sky: #38bdf8;
+      --accent-indigo: #818cf8;
+      --accent-emerald: #10b981;
+      --accent-violet: #a78bfa;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 12px;
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sidebar-w: 244px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button, input, textarea, select {
+      font-family: inherit;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .num {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* App Shell Layout */
+    .shell {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar Navigation */
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: var(--sidebar-w);
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 40;
+      transition: transform 0.2s ease;
+    }
+
+    .sidebar-brand {
+      padding: 18px 16px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(129, 140, 248, 0.22));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--accent-sky);
+      flex-shrink: 0;
+    }
+
+    .brand-meta h1 {
+      font-size: 0.9rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+      line-height: 1.2;
+    }
+
+    .brand-meta span {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      display: block;
+    }
+
+    .sidebar-status {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .pulse-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-amber);
+      flex-shrink: 0;
+    }
+
+    .pulse-badge.connected {
+      border-color: rgba(16, 185, 129, 0.3);
+      color: #6ee7b7;
+    }
+    .pulse-badge.connected .pulse-dot {
+      background: var(--accent-emerald);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.65);
+    }
+
+    .pulse-badge.disconnected {
+      border-color: rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+    }
+    .pulse-badge.disconnected .pulse-dot {
+      background: var(--accent-rose);
+    }
+
+    .uptime-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      padding: 0 2px;
+    }
+
+    .uptime-line span.mono {
+      color: var(--text-secondary);
+    }
+
+    .nav-list {
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      flex: 1;
+      overflow-y: auto;
+    }
+
+    .nav-section-label {
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      padding: 6px 10px 4px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.84rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .nav-item:hover {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+    }
+
+    .nav-item.active {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .nav-item-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .nav-item svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      opacity: 0.82;
+    }
+
+    .nav-item.active svg {
+      color: var(--accent-sky);
+      opacity: 1;
+    }
+
+    .nav-badge {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .nav-badge.live {
+      background: rgba(16, 185, 129, 0.16);
+      color: #6ee7b7;
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .nav-badge.warn {
+      background: rgba(244, 63, 94, 0.14);
+      color: #fda4af;
+    }
+
+    .nav-badge.db-pulse {
+      animation: pulseHighlight 0.6s ease;
+    }
+
+    @keyframes pulseHighlight {
+      0% { background: rgba(167, 139, 250, 0.5); color: #fff; }
+      100% { background: rgba(255, 255, 255, 0.06); color: var(--text-secondary); }
+    }
+
+    .sidebar-footer {
+      padding: 12px 12px 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .btn-restart-rail {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+      background: rgba(245, 158, 11, 0.08);
+      color: #fcd34d;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-restart-rail:hover:not(:disabled) {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.55);
+    }
+
+    .btn-restart-rail:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .kbd-hint {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      text-align: center;
+      font-family: var(--font-mono);
+    }
+
+    /* Main Content Area */
+    .main-wrap {
+      flex: 1;
+      margin-left: var(--sidebar-w);
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      height: 56px;
+      padding: 0 24px;
+      background: rgba(9, 10, 14, 0.86);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .mobile-menu-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .topbar-title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .topbar-title-group h2 {
+      font-size: 0.96rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .topbar-title-group span {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* Status Pills */
+    .card-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .pill-green {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+    }
+
+    .pill-yellow {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: #fcd34d;
+    }
+
+    .pill-red {
+      background: rgba(244, 63, 94, 0.12);
+      border-color: rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+    }
+
+    .pill-purple {
+      background: rgba(167, 139, 250, 0.14);
+      border-color: rgba(167, 139, 250, 0.35);
+      color: #c4b5fd;
+    }
+
+    .pill-cyan {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.38);
+      color: #7dd3fc;
+    }
+
+    .topbar-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      font-size: 0.75rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .topbar-btn:hover {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    /* Views Container */
+    .views-container {
+      padding: 20px 24px 36px;
+      max-width: 1440px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .view-panel {
+      display: none;
+      flex-direction: column;
+      gap: 18px;
+      animation: fadeIn 0.16s ease;
+    }
+
+    .view-panel.active {
+      display: flex;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Cards & Surfaces */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .card-kicker {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .card-title {
+      font-size: 0.98rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .card-sub {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .code-pill {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--accent-sky);
+      background: rgba(56, 189, 248, 0.08);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      display: inline-block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      align-self: flex-start;
+    }
+
+    /* KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .kpi-tile {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .kpi-lbl {
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 1.35rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .kpi-foot {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+    }
+
+    /* Telemetry Visualizations Grid */
+    .viz-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      gap: 14px;
+    }
+
+    .latency-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mini-stat {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    .sparkline-box {
+      width: 100%;
+      height: 112px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .sparkline-box svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .spark-empty {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Model Breakdown Bar */
+    .stacked-bar {
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      margin: 4px 0 6px;
+    }
+
+    .bar-seg {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 14px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      padding: 6px 9px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .legend-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--text-secondary);
+      min-width: 0;
+    }
+
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .legend-val {
+      font-family: var(--font-mono);
+      font-weight: 600;
+      font-size: 0.78rem;
+      color: var(--text-primary);
+    }
+
+    /* Engine Control Deck */
+    .engine-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .mode-buttons {
+      display: flex;
+      gap: 4px;
+      background: var(--bg-canvas);
+      padding: 4px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+    }
+
+    .mode-btn {
+      flex: 1;
+      padding: 6px 8px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .mode-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .mode-btn.active {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .gemini-mode-buttons .mode-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+
+    /* Gemini Thinking Toggle Slider */
+    .gemini-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .gemini-toggle-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .gemini-toggle-title {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .gemini-toggle-sub {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .toggle-switch {
+      position: relative;
+      display: inline-block;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .toggle-slider {
+      position: absolute;
+      inset: 0;
+      background: rgba(148, 163, 184, 0.2);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .toggle-slider::before {
+      content: "";
+      position: absolute;
+      height: 14px;
+      width: 14px;
+      left: 3px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: #cbd5e1;
+      border-radius: 50%;
+      transition: transform 0.2s ease, background 0.2s ease;
+    }
+
+    .toggle-switch input:checked + .toggle-slider {
+      background: rgba(56, 189, 248, 0.35);
+      border-color: rgba(56, 189, 248, 0.75);
+    }
+
+    .toggle-switch input:checked + .toggle-slider::before {
+      transform: translate(18px, -50%);
+      background: #f8fafc;
+    }
+
+    .toggle-switch input:focus-visible + .toggle-slider {
+      outline: 2px solid var(--accent-sky);
+      outline-offset: 2px;
+    }
+
+    /* LM Studio Input & Chips */
+    .lm-input-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    .input-ctrl {
+      width: 100%;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      color: var(--text-primary);
+      font-size: 0.8rem;
+      transition: border-color 0.15s ease;
+    }
+
+    .input-ctrl:focus {
+      outline: none;
+      border-color: var(--accent-sky);
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.24);
+      border-color: rgba(56, 189, 248, 0.65);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .btn-danger {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(244, 63, 94, 0.4);
+      background: rgba(244, 63, 94, 0.12);
+      color: #fda4af;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(244, 63, 94, 0.24);
+      border-color: rgba(244, 63, 94, 0.65);
+    }
+
+    .lm-model-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .lm-model-chip {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .lm-model-chip:hover {
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .lm-model-chip.active {
+      border-color: rgba(56, 189, 248, 0.5);
+      background: rgba(56, 189, 248, 0.12);
+      color: #7dd3fc;
+    }
+
+    /* Overview Bottom Split */
+    .overview-split {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 14px;
+    }
+
+    .compact-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .compact-event-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .compact-event-row:hover {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+    }
+
+    .compact-event-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .type-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .compact-event-title {
+      font-size: 0.8rem;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Live Stream View */
+    .stream-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 10px 12px;
+    }
+
+    .filter-pills {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .filter-btn {
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 0.76rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .filter-btn:hover {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+
+    .filter-btn.active {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+    }
+
+    .stream-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .log-search-input {
+      width: 220px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 6px 10px;
+      color: var(--text-primary);
+      font-size: 0.78rem;
+    }
+
+    .log-search-input:focus {
+      outline: none;
+      border-color: var(--accent-sky);
+      width: 260px;
+    }
+
+    .log-container {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      height: calc(100vh - 205px);
+      min-height: 440px;
+      overflow: hidden;
+    }
+
+    .log-header {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .events-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .jump-top-btn {
+      position: absolute;
+      top: 50px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 10;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 0.74rem;
+      font-weight: 500;
+      cursor: pointer;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+    }
+
+    .jump-top-btn.visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .event-card {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--text-muted);
+      border-radius: var(--radius-md);
+      padding: 11px 14px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .event-card:hover {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+    }
+
+    .event-prompt { border-left-color: var(--accent-sky); }
+    .event-generating { border-left-color: var(--accent-amber); }
+    .event-completed, .event-response { border-left-color: var(--accent-emerald); }
+    .event-fallback, .event-warning { border-left-color: var(--accent-amber); }
+    .event-error { border-left-color: var(--accent-rose); }
+    .event-tool { border-left-color: var(--accent-sky); }
+    .event-db-read { border-left-color: var(--accent-violet); }
+    .event-db-write { border-left-color: var(--accent-emerald); }
+    .event-status { border-left-color: var(--accent-indigo); }
+
+    .event-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .event-title-wrap {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .event-tag {
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 500;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .event-body {
+      margin-top: 7px;
+      font-size: 0.79rem;
+      color: var(--text-secondary);
+      word-break: break-word;
+    }
+
+    .tool-flow {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .tool-box {
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      font-size: 0.76rem;
+    }
+
+    .tool-box-lbl {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+      color: var(--text-muted);
+    }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-muted);
+      gap: 8px;
+    }
+
+    /* Voice Calls View */
+    .voice-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 14px;
+    }
+
+    .transcript-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding: 10px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .transcript-turn {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.78rem;
+    }
+
+    .transcript-turn:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    /* Memory & Filters Views */
+    .two-col-view {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .form-group label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .form-hint {
+      font-size: 0.71rem;
+      color: var(--text-muted);
+    }
+
+    .form-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .db-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .db-stat-tile {
+      padding: 9px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+    }
+
+    .db-stat-tile .lbl {
+      font-size: 0.68rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .db-stat-tile .val {
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-top: 2px;
+    }
+
+    .notice-box {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(167, 139, 250, 0.08);
+      border: 1px solid rgba(167, 139, 250, 0.25);
+      font-size: 0.77rem;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .alert-banner {
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 0.8rem;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .alert-banner.success {
+      display: flex;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+    }
+
+    .alert-banner.error {
+      display: flex;
+      background: rgba(244, 63, 94, 0.12);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+    }
+
+    .mode-radios {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .mode-radio-label {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .mode-radio-label input[type="radio"] {
+      accent-color: var(--accent-sky);
+    }
+
+    .filter-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+
+    .filter-table th {
+      text-align: left;
+      padding: 9px 10px;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .filter-table td {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    .filter-user-pill {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      color: var(--accent-sky);
+    }
+
+    /* Slide-Over Inspection Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(3px);
+      display: none;
+      justify-content: flex-end;
+    }
+
+    .drawer-backdrop.open {
+      display: flex;
+    }
+
+    .drawer-panel {
+      width: min(620px, 100vw);
+      height: 100%;
+      background: var(--bg-sidebar);
+      border-left: 1px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      box-shadow: -12px 0 40px rgba(0, 0, 0, 0.5);
+    }
+
+    .drawer-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal-close {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-sm);
+      font-size: 1.1rem;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .modal-close:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .modal-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .modal-field label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+
+    .modal-field-content {
+      background: var(--bg-canvas);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Restart Overlay */
+    .restart-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(0, 0, 0, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .restart-overlay.active {
+      display: flex;
+    }
+
+    .restart-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .restart-spinner {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent-amber);
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    /* Toast Notifications */
+    .toast-stack {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toast-item {
+      pointer-events: auto;
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 0.78rem;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      animation: fadeIn 0.15s ease;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1200px) {
+      .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .engine-grid { grid-template-columns: 1fr; }
+      .viz-grid, .overview-split, .two-col-view { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 900px) {
+      .sidebar {
+        transform: translateX(-100%);
+      }
+      .sidebar.open {
+        transform: translateX(0);
+      }
+      .main-wrap {
+        margin-left: 0;
+      }
+      .mobile-menu-btn {
+        display: inline-flex;
+      }
+      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tool-flow { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="shell">
+    <!-- Sidebar Navigation Rail -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+          </svg>
+        </div>
+        <div class="brand-meta">
+          <h1>GeminiOnDiscord</h1>
+          <span>Bot Control Console</span>
+        </div>
+      </div>
+
+      <div class="sidebar-status">
+        <div id="connectionStatus" class="pulse-badge">
+          <span class="pulse-dot"></span>
+          <span id="connectionText">Connecting...</span>
+        </div>
+        <div class="uptime-line">
+          <span>Uptime</span>
+          <span id="uptimeDisplay" class="mono">0h 0m 0s</span>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Dashboard sections">
+        <div class="nav-section-label">Workspace</div>
+        <button class="nav-item active" id="nav-overview" onclick="switchView('overview')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+            </svg>
+            <span>Overview</span>
+          </span>
+        </button>
+
+        <button class="nav-item" id="nav-stream" onclick="switchView('stream')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+            <span>Live Stream</span>
+          </span>
+          <span class="nav-badge" id="navStreamCount">0</span>
+        </button>
+
+        <button class="nav-item" id="nav-voice" onclick="switchView('voice')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+              <line x1="12" y1="19" x2="12" y2="22"></line>
+            </svg>
+            <span>Voice Calls</span>
+          </span>
+          <span class="nav-badge" id="navVoiceCount">0</span>
+        </button>
+
+        <div class="nav-section-label" style="margin-top: 8px;">Data &amp; Access</div>
+        <button class="nav-item" id="nav-memory" onclick="switchView('memory')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+              <path d="M3 5v14a9 3 0 0 0 18 0V5"></path>
+              <path d="M3 12a9 3 0 0 0 18 0"></path>
+            </svg>
+            <span>Memory DB</span>
+          </span>
+          <span class="nav-badge" id="navMemoryCount">0</span>
+        </button>
+
+        <button class="nav-item" id="nav-filters" onclick="switchView('filters')">
+          <span class="nav-item-left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"></path>
+              <line x1="9" y1="9" x2="15" y2="15"></line>
+              <line x1="15" y1="9" x2="9" y2="15"></line>
+            </svg>
+            <span>User Filters</span>
+          </span>
+          <span class="nav-badge" id="navFilterCount">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn-restart-rail" id="btnRestartBot" onclick="openRestartModal()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+          <span>Restart Bot</span>
+        </button>
+        <div class="kbd-hint">Keys: 1-5 Views &middot; / Search</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" onclick="toggleMobileSidebar()" aria-label="Toggle menu">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div class="topbar-title-group">
+            <h2 id="topViewTitle">Overview</h2>
+            <span id="topViewSubtitle">Engine controls, latency trends, and system status</span>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="modeBadge" class="card-status-pill pill-green">Gemini (Auto)</span>
+          <button class="card-status-pill" id="topVoicePill" onclick="switchView('voice')" style="cursor: pointer;">
+            Voice Idle
+          </button>
+          <button class="topbar-btn" onclick="refreshAllStatus()" title="Refresh status snapshot">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            <span>Refresh</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="views-container">
+
+        <!-- =======================================================
+             VIEW 1: OVERVIEW
+             ======================================================= -->
+        <section class="view-panel active" id="view-overview">
+          <!-- KPI Strip -->
+          <div class="kpi-strip">
+            <div class="kpi-tile">
+              <div class="kpi-lbl"><span>Prompts</span></div>
+              <div class="kpi-val" id="statTotalRequests">0</div>
+              <div class="kpi-foot"><span id="statErrors" style="color: var(--text-muted);">0 errors</span></div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-lbl"><span>Avg Latency</span></div>
+              <div class="kpi-val" id="statAvgLatency" style="color: var(--accent-sky);">0.0s</div>
+              <div class="kpi-foot">Last 50 turns</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-lbl"><span>Tools</span></div>
+              <div class="kpi-val" id="statToolCalls" style="color: var(--accent-sky);">0</div>
+              <div class="kpi-foot">Search, NTP, Presence</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-lbl"><span>DB Reads</span></div>
+              <div class="kpi-val" id="statDBReads" style="color: var(--accent-violet);">0</div>
+              <div class="kpi-foot">Decrypted lookups</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-lbl"><span>DB Writes</span></div>
+              <div class="kpi-val" id="statDBWrites" style="color: var(--accent-emerald);">0</div>
+              <div class="kpi-foot">AES-128 commits</div>
+            </div>
+            <div class="kpi-tile">
+              <div class="kpi-lbl"><span>Failovers</span></div>
+              <div class="kpi-val" id="statFallback" style="color: var(--accent-amber);">0</div>
+              <div class="kpi-foot">Local &rarr; Gemini</div>
+            </div>
+          </div>
+
+          <!-- Visualizations Row -->
+          <div class="viz-grid">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">Telemetry</div>
+                  <div class="card-title">Response Latency Trend</div>
+                </div>
+                <div class="latency-pills">
+                  <span class="mini-stat" id="latencyMin">min --</span>
+                  <span class="mini-stat" id="latencyAvg">avg --</span>
+                  <span class="mini-stat" id="latencyMax">max --</span>
+                  <span class="mini-stat" id="latencyLatest" style="color: var(--accent-sky);">latest --</span>
+                </div>
+              </div>
+              <div class="sparkline-box" id="latencySparkline">
+                <span class="spark-empty">Waiting for completed requests...</span>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">Distribution</div>
+                  <div class="card-title">Model Usage Breakdown</div>
+                </div>
+                <span class="mini-stat" id="breakdownTotalPill">0 calls</span>
+              </div>
+              <div class="stacked-bar" id="modelBreakdownBar"></div>
+              <div class="legend-grid" id="modelBreakdownLegend">
+                <div class="legend-item">
+                  <span class="legend-left"><span class="legend-dot" style="background: var(--accent-emerald);"></span>LM Studio</span>
+                  <span class="legend-val" id="legendLmCount">0</span>
+                </div>
+                <div class="legend-item">
+                  <span class="legend-left"><span class="legend-dot" style="background: var(--accent-sky);"></span>Gemini 3.5 Lite</span>
+                  <span class="legend-val" id="legendLiteCount">0</span>
+                </div>
+                <div class="legend-item">
+                  <span class="legend-left"><span class="legend-dot" style="background: var(--accent-indigo);"></span>Gemini 4 Hydrogen</span>
+                  <span class="legend-val" id="legendFlashCount">0</span>
+                </div>
+                <div class="legend-item">
+                  <span class="legend-left"><span class="legend-dot" style="background: var(--accent-amber);"></span>Auto Upgrades</span>
+                  <span class="legend-val" id="legendUpgradeCount">0</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Engine Control Deck -->
+          <div class="engine-grid">
+            <!-- Card 1: Routing Strategy -->
+            <div class="card">
+              <div class="card-header">
+                <span class="card-kicker">Inference Routing</span>
+                <span class="card-status-pill">Live Control</span>
+              </div>
+              <div class="card-title">Routing Strategy</div>
+              <div class="card-sub" id="modeDesc">Direct Gemini API with Gemma 4 12B thinking router (3.5 Lite &harr; 4 Hydrogen).</div>
+              <div class="mode-buttons routing-mode-buttons" style="margin-top: auto;">
+                <button class="mode-btn" id="btnModeAuto" onclick="switchMode('auto')">Auto</button>
+                <button class="mode-btn" id="btnModeLM" onclick="switchMode('lm_studio')">LM Studio</button>
+                <button class="mode-btn active" id="btnModeGemini" onclick="switchMode('gemini')">Gemini</button>
+              </div>
+            </div>
+
+            <!-- Card 2: LM Studio -->
+            <div class="card">
+              <div class="card-header">
+                <span class="card-kicker">Local Engine</span>
+                <span id="lmStatusPill" class="card-status-pill pill-yellow">Checking...</span>
+              </div>
+              <div class="card-title">LM Studio</div>
+              <div class="code-pill" id="lmModelCode" title="Configured Model">google/gemma-4-12b-qat</div>
+              <div class="card-sub" id="lmDetailDesc">Connecting to local server...</div>
+              <div class="lm-input-row">
+                <input
+                  type="text"
+                  id="lmModelInput"
+                  class="input-ctrl mono"
+                  placeholder="Model identifier (e.g. openai/gpt-oss-20b)"
+                  value="google/gemma-4-12b-qat"
+                  onkeydown="if(event.key==='Enter') saveCustomLmModel()"
+                />
+                <button class="btn-primary" id="btnSaveLmModel" onclick="saveCustomLmModel()">Set Model</button>
+              </div>
+              <div class="lm-model-chips" id="lmDetectedChips"></div>
+            </div>
+
+            <!-- Card 3: Google Gemini -->
+            <div class="card">
+              <div class="card-header">
+                <span class="card-kicker" id="geminiCardLabel">Cloud Engine (Fallback)</span>
+                <span id="geminiStatusPill" class="card-status-pill pill-yellow">Checking...</span>
+              </div>
+              <div class="card-title">Google Gemini</div>
+              <div class="code-pill" id="geminiModelCode">gemini-3.5-flash-lite</div>
+              <div class="card-sub" id="geminiDetailDesc">Configured via .env API Key</div>
+              <div class="mode-buttons gemini-mode-buttons">
+                <button class="mode-btn active" id="btnGeminiAuto" onclick="switchGeminiMode('auto')">Auto</button>
+                <button class="mode-btn" id="btnGeminiFlash" onclick="switchGeminiMode('flash')">4 Hydrogen</button>
+                <button class="mode-btn" id="btnGeminiFlashLite" onclick="switchGeminiMode('flash_lite')">3.5 Lite</button>
+              </div>
+              <div class="gemini-toggle-row" title="Toggle extended thinking budget on or off">
+                <div class="gemini-toggle-meta">
+                  <span class="gemini-toggle-title">Thinking</span>
+                  <span class="gemini-toggle-sub" id="geminiThinkingSub">On (1024 token budget)</span>
+                </div>
+                <label class="toggle-switch" for="geminiThinkingToggle">
+                  <input type="checkbox" id="geminiThinkingToggle" checked onchange="toggleGeminiThinking(this.checked)" />
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Overview Bottom Split: Live Voice Summary + Recent Events -->
+          <div class="overview-split">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">Realtime Voice</div>
+                  <div class="card-title">Voice Call Status</div>
+                </div>
+                <button class="btn-ghost" onclick="switchView('voice')">Open Voice &rarr;</button>
+              </div>
+              <div id="overviewVoiceBody" class="card-sub">
+                No active Discord voice calls. Use <span class="mono">/join</span> in Discord to start a <span class="mono">gemini-4-live</span> session.
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">Activity</div>
+                  <div class="card-title">Recent Execution Events</div>
+                </div>
+                <button class="btn-ghost" onclick="switchView('stream')">Live Stream &rarr;</button>
+              </div>
+              <div class="compact-list" id="overviewRecentEvents">
+                <div class="card-sub">Waiting for events...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =======================================================
+             VIEW 2: LIVE STREAM
+             ======================================================= -->
+        <section class="view-panel" id="view-stream">
+          <div class="stream-toolbar">
+            <div class="filter-pills">
+              <button class="filter-btn active" data-filter="all" onclick="setFilter('all')">All</button>
+              <button class="filter-btn" data-filter="prompt" onclick="setFilter('prompt')">Prompts</button>
+              <button class="filter-btn" data-filter="tool" onclick="setFilter('tool')">Tools</button>
+              <button class="filter-btn" data-filter="db_read" onclick="setFilter('db_read')">DB Reads</button>
+              <button class="filter-btn" data-filter="db_write" onclick="setFilter('db_write')">DB Writes</button>
+              <button class="filter-btn" data-filter="voice" onclick="setFilter('voice')">Voice</button>
+              <button class="filter-btn" data-filter="completed" onclick="setFilter('completed')">Completed</button>
+              <button class="filter-btn" data-filter="fallback" onclick="setFilter('fallback')">Fallbacks</button>
+              <button class="filter-btn" data-filter="status" onclick="setFilter('status')">System</button>
+              <button class="filter-btn" data-filter="error" onclick="setFilter('error')">Errors</button>
+            </div>
+            <div class="stream-actions">
+              <input type="text" id="logSearchInput" placeholder="Search logs..." class="log-search-input" oninput="onSearchInput()" />
+              <button class="btn-ghost" id="btnAutoScroll" onclick="toggleAutoScroll()">
+                Pin Newest: <b id="autoScrollText">ON</b>
+              </button>
+              <button class="btn-danger" onclick="clearLogs()">Clear Logs</button>
+            </div>
+          </div>
+
+          <div class="log-container">
+            <button id="jumpTopBtn" class="jump-top-btn" onclick="scrollToTop()">Jump to Newest</button>
+            <div class="log-header">
+              <span>Real-Time Bot Execution Stream (Newest First)</span>
+              <span class="mono" id="logCounterBadge">0 events</span>
+            </div>
+            <div class="events-stream" id="eventsStream">
+              <div class="empty-state" id="emptyState">
+                <div style="font-size: 0.9rem; font-weight: 600; color: var(--text-secondary);">Listening for Discord Bot events</div>
+                <p style="font-size: 0.8rem;">Run <span class="mono">/ask</span>, <span class="mono">/join</span>, or mention the bot in Discord to stream live activity.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =======================================================
+             VIEW 3: VOICE CALLS
+             ======================================================= -->
+        <section class="view-panel" id="view-voice">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-kicker">Gemini Live Engine</div>
+                <div class="card-title">Discord Voice Call Monitor</div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="mini-stat" id="voiceConfiguredModel">gemini-4-live</span>
+                <span class="mini-stat" id="voiceConfiguredPersona">Voice: Aoede</span>
+                <span class="card-status-pill" id="voiceActiveBadge">0 Active</span>
+              </div>
+            </div>
+            <div class="card-sub">
+              Real-time two-way audio bridge using PyNaCl, DAVE E2EE, and Opus PCM resampling. Use <span class="mono">/join</span>, <span class="mono">/say</span>, or <span class="mono">/leave</span> in Discord, or inject prompts / disconnect directly below.
+            </div>
+            <div class="lm-input-row" style="margin-top: 6px; max-width: 460px;">
+              <input
+                type="text"
+                id="voiceModelInput"
+                class="input-ctrl mono"
+                placeholder="Gemini Live model (e.g. gemini-4-live)"
+                value="gemini-4-live"
+                onkeydown="if(event.key==='Enter') saveVoiceLiveModel()"
+              />
+              <button class="btn-primary" id="btnSaveVoiceModel" onclick="saveVoiceLiveModel()">Set Live Model</button>
+            </div>
+          </div>
+
+          <div id="voiceSessionsContainer" class="voice-grid"></div>
+        </section>
+
+        <!-- =======================================================
+             VIEW 4: MEMORY DB
+             ======================================================= -->
+        <section class="view-panel" id="view-memory">
+          <div id="dbAlertBanner" class="alert-banner"></div>
+
+          <div class="two-col-view">
+            <!-- Left: Active Storage File -->
+            <div class="card" style="gap: 14px;">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">SQLite Backend</div>
+                  <div class="card-title">Active Storage File</div>
+                </div>
+                <span class="card-status-pill pill-purple mono" id="textActiveDbFile">user_memory.db</span>
+              </div>
+
+              <div class="db-stat-grid">
+                <div class="db-stat-tile">
+                  <div class="lbl">Profiles</div>
+                  <div class="val" id="textActiveDbProfiles">0</div>
+                </div>
+                <div class="db-stat-tile">
+                  <div class="lbl">Active Facts</div>
+                  <div class="val" id="textActiveDbFacts">0</div>
+                </div>
+                <div class="db-stat-tile">
+                  <div class="lbl">Audit Log</div>
+                  <div class="val" id="textActiveDbMemories">0</div>
+                </div>
+              </div>
+
+              <div class="db-stat-tile">
+                <div class="lbl">File Size &amp; Cipher</div>
+                <div class="val" style="font-size: 0.82rem;">
+                  <span id="textActiveDbSize">0 KB</span> &middot; AES-128-CBC (Fernet)
+                </div>
+                <div class="form-hint mono" id="textActiveDbPath" style="margin-top: 4px; word-break: break-all;">...</div>
+              </div>
+
+              <div class="form-group">
+                <label for="inputSwitchDbPath">Switch Database File Path</label>
+                <div class="lm-input-row">
+                  <input type="text" id="inputSwitchDbPath" class="input-ctrl mono" placeholder="user_memory.db or custom_memory.db" />
+                  <button class="btn-primary" id="btnSwitchDb" onclick="executeSwitchDbPath()">Switch DB</button>
+                </div>
+                <div class="form-hint">Creates encrypted tables automatically if the file does not exist and persists to .env.</div>
+              </div>
+            </div>
+
+            <!-- Right: Zero-Knowledge Editor -->
+            <div class="card" style="gap: 12px;">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">Zero-Knowledge Write</div>
+                  <div class="card-title">Encrypted Profile Editor</div>
+                </div>
+                <span class="card-status-pill pill-green">AES-128-CBC</span>
+              </div>
+
+              <div class="notice-box">
+                Stored user profile facts remain encrypted and unreadable from this console. Applying records below encrypts and commits immediately, then clears all inputs.
+              </div>
+
+              <div class="form-group">
+                <label for="selectUserDropdown">Select Existing User (Masked)</label>
+                <select id="selectUserDropdown" class="input-ctrl" onchange="onUserDropdownChange()">
+                  <option value="">-- Choose Existing User (Masked) or Add New --</option>
+                </select>
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="memUserId">Discord User ID *</label>
+                  <input type="text" id="memUserId" class="input-ctrl mono" />
+                </div>
+                <div class="form-group">
+                  <label for="memNickname">Preferred Name</label>
+                  <input type="text" id="memNickname" class="input-ctrl" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="memLocation">Location (City, Country)</label>
+                <input type="text" id="memLocation" class="input-ctrl" />
+              </div>
+
+              <div class="form-group">
+                <label for="memAttributes">Attributes (Key: Value per line or JSON)</label>
+                <textarea id="memAttributes" class="input-ctrl mono" rows="3"></textarea>
+              </div>
+
+              <div class="form-group">
+                <label for="memFacts">Remembered Facts (One per line)</label>
+                <textarea id="memFacts" class="input-ctrl" rows="3" placeholder="Prefers concise responses"></textarea>
+              </div>
+
+              <div class="form-group">
+                <label>Save Strategy</label>
+                <div class="mode-radios">
+                  <label class="mode-radio-label">
+                    <input type="radio" name="memSaveMode" value="merge" checked />
+                    <span>Merge / Update</span>
+                  </label>
+                  <label class="mode-radio-label">
+                    <input type="radio" name="memSaveMode" value="replace" />
+                    <span>Replace Record</span>
+                  </label>
+                </div>
+              </div>
+
+              <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+                <button type="button" class="btn-ghost" onclick="clearMemoryForm()">Clear</button>
+                <button type="button" class="btn-primary" id="btnApplyMemory" onclick="applyMemoryUpdate()">Encrypt &amp; Apply</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =======================================================
+             VIEW 5: USER FILTERS
+             ======================================================= -->
+        <section class="view-panel" id="view-filters">
+          <div id="filterAlertBanner" class="alert-banner"></div>
+
+          <div class="two-col-view">
+            <!-- Left: Add Block -->
+            <div class="card" style="gap: 12px;">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">Access Control</div>
+                  <div class="card-title">Add User Filter</div>
+                </div>
+                <span class="card-status-pill pill-red">Zero-Request Drop</span>
+              </div>
+
+              <div class="notice-box" style="background: rgba(244, 63, 94, 0.07); border-color: rgba(244, 63, 94, 0.25);">
+                Blocked user IDs are silently ignored across mentions, replies, slash commands, and voice audio without calling any LLM or consuming tokens.
+              </div>
+
+              <div class="form-group">
+                <label for="filterRecentUsersDropdown">Quick-Select Known User</label>
+                <select id="filterRecentUsersDropdown" class="input-ctrl" onchange="onFilterRecentUserSelect()">
+                  <option value="">-- Choose User from Recent Activity or Database --</option>
+                </select>
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="filterUserIdInput">Discord User ID *</label>
+                  <input type="text" id="filterUserIdInput" class="input-ctrl mono" />
+                </div>
+                <div class="form-group">
+                  <label for="filterLabelInput">Label / Note</label>
+                  <input type="text" id="filterLabelInput" class="input-ctrl" placeholder="Username or note" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="filterReasonInput">Reason (Optional)</label>
+                <input type="text" id="filterReasonInput" class="input-ctrl" placeholder="Spamming commands" />
+              </div>
+
+              <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px;">
+                <button type="button" class="btn-ghost" onclick="clearFilterForm()">Clear</button>
+                <button type="button" class="btn-danger" id="btnAddFilterSubmit" onclick="submitAddFilter()">Block User</button>
+              </div>
+            </div>
+
+            <!-- Right: Active Filtered Users Table -->
+            <div class="card" style="gap: 12px;">
+              <div class="card-header">
+                <div>
+                  <div class="card-kicker">Blocked Roster</div>
+                  <div class="card-title">Active Filtered Users (<span id="filterActiveCount">0</span>)</div>
+                </div>
+                <button class="btn-ghost" onclick="loadFilterList()">Refresh</button>
+              </div>
+              <div id="filterTableContainer" style="overflow-x: auto;"></div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <!-- Right-Side Event Inspection Drawer -->
+  <div class="drawer-backdrop" id="detailModal" onclick="closeModal(event)">
+    <div class="drawer-panel" onclick="event.stopPropagation()">
+      <div class="drawer-header">
+        <div id="modalTitle" style="font-size: 0.9rem; font-weight: 600; flex: 1; min-width: 0;">Event Details</div>
+        <button class="modal-close" onclick="closeModal()" aria-label="Close">&times;</button>
+      </div>
+      <div class="drawer-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Bot Restart Overlay -->
+  <div class="restart-overlay" id="restartOverlay" onclick="handleRestartOverlayClick(event)">
+    <div class="restart-card" id="restartConfirmCard" onclick="event.stopPropagation()">
+      <h3 style="font-size: 1rem; font-weight: 600;">Restart Discord Bot?</h3>
+      <p class="card-sub">
+        This spawns a fresh Python process and reloads code edits and <span class="mono">.env</span> settings. Both Discord and this console will reconnect automatically.
+      </p>
+      <div style="display: flex; gap: 10px; margin-top: 6px; width: 100%; justify-content: center;">
+        <button class="btn-ghost" onclick="closeRestartModal()">Cancel</button>
+        <button class="btn-danger" id="btnConfirmRestart" onclick="executeBotRestart()">Restart Now</button>
+      </div>
+    </div>
+
+    <div class="restart-card" id="restartProgressCard" style="display: none;" onclick="event.stopPropagation()">
+      <div class="restart-spinner"></div>
+      <h3 id="restartProgressTitle" style="font-size: 1rem; font-weight: 600;">Restarting Bot Process...</h3>
+      <p id="restartProgressDesc" class="card-sub">Waiting for the updated process to come online...</p>
+      <div class="mini-stat" id="restartPollBadge">Initializing restart...</div>
+      <button class="btn-ghost" id="btnForceReload" style="display: none;" onclick="window.location.reload()">Reload Console</button>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toastContainer"></div>
+
+  <script>
+    // Global State
+    let socket = null;
+    let wsReconnectTimer = null;
+    let currentView = 'overview';
+    let autoScroll = true;
+    let currentFilter = 'all';
+    let searchTerm = '';
+    let allEvents = [];
+    let filteredUsersList = [];
+    let lastVoiceData = { model: 'gemini-4-live', default_voice: 'Aoede', active_count: 0, sessions: [] };
+    let isRestarting = false;
+    let restartPollInterval = null;
+
+    const VIEW_META = {
+      overview: { title: 'Overview', sub: 'Engine controls, latency trends, and system status' },
+      stream:   { title: 'Live Stream', sub: 'Real-time prompt, tool, database, and voice telemetry' },
+      voice:    { title: 'Voice Calls', sub: 'Active Gemini 4 Live Discord voice sessions & transcripts' },
+      memory:   { title: 'Memory DB', sub: 'SQLite file selector and AES-128-CBC zero-knowledge editor' },
+      filters:  { title: 'User Filters', sub: 'Zero-request Discord user ID blocklist' },
+    };
+
+    const connectionStatus = document.getElementById('connectionStatus');
+    const connectionText = document.getElementById('connectionText');
+    const uptimeDisplay = document.getElementById('uptimeDisplay');
+    const eventsStream = document.getElementById('eventsStream');
+    const emptyState = document.getElementById('emptyState');
+    const logCounterBadge = document.getElementById('logCounterBadge');
+    const modeBadge = document.getElementById('modeBadge');
+    const lmStatusPill = document.getElementById('lmStatusPill');
+    const lmModelCode = document.getElementById('lmModelCode');
+    const lmDetailDesc = document.getElementById('lmDetailDesc');
+    const geminiStatusPill = document.getElementById('geminiStatusPill');
+    const geminiModelCode = document.getElementById('geminiModelCode');
+    const geminiDetailDesc = document.getElementById('geminiDetailDesc');
+
+    function showToast(msg) {
+      const stack = document.getElementById('toastContainer');
+      if (!stack) return;
+      const el = document.createElement('div');
+      el.className = 'toast-item';
+      el.textContent = msg;
+      stack.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function toggleMobileSidebar(forceState) {
+      const sb = document.getElementById('sidebar');
+      if (!sb) return;
+      if (typeof forceState === 'boolean') sb.classList.toggle('open', forceState);
+      else sb.classList.toggle('open');
+    }
+
+    function switchView(viewName) {
+      if (!VIEW_META[viewName]) return;
+      currentView = viewName;
+      document.querySelectorAll('.view-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+
+      const targetPanel = document.getElementById(`view-${viewName}`);
+      const targetNav = document.getElementById(`nav-${viewName}`);
+      if (targetPanel) targetPanel.classList.add('active');
+      if (targetNav) targetNav.classList.add('active');
+
+      const meta = VIEW_META[viewName];
+      document.getElementById('topViewTitle').textContent = meta.title;
+      document.getElementById('topViewSubtitle').textContent = meta.sub;
+      toggleMobileSidebar(false);
+
+      if (viewName === 'memory') {
+        refreshDatabaseInfo();
+        loadMaskedUsersList();
+      } else if (viewName === 'filters') {
+        loadFilterList();
+        populateRecentUsersDropdown();
+      } else if (viewName === 'voice') {
+        fetchVoiceStatus();
+      }
+    }
+
+    // WebSocket Lifecycle
+    function connectWS() {
+      if (wsReconnectTimer) { clearTimeout(wsReconnectTimer); wsReconnectTimer = null; }
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) return;
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws`;
+
+      connectionStatus.className = 'pulse-badge';
+      connectionText.textContent = 'Connecting...';
+
+      socket = new WebSocket(wsUrl);
+
+      socket.onopen = () => {
+        connectionStatus.className = 'pulse-badge connected';
+        connectionText.textContent = 'Live Connected';
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          handleIncomingMessage(JSON.parse(event.data));
+        } catch (e) {
+          console.error('Failed to parse WebSocket payload', e);
+        }
+      };
+
+      socket.onclose = () => {
+        socket = null;
+        connectionStatus.className = 'pulse-badge disconnected';
+        connectionText.textContent = 'Reconnecting...';
+        if (!isRestarting && !wsReconnectTimer) {
+          wsReconnectTimer = setTimeout(connectWS, 3000);
+        }
+      };
+
+      socket.onerror = () => {
+        if (socket) socket.close();
+      };
+    }
+
+    function handleIncomingMessage(data) {
+      if (data.type === 'init') {
+        allEvents = (data.events || []).slice().reverse();
+        if (allEvents.length > 200) allEvents.length = 200;
+        updateStatus(data);
+        updateMetrics(data.metrics);
+        renderEvents();
+        renderOverviewRecent();
+      } else if (data.type === 'event') {
+        allEvents.unshift(data.event);
+        if (allEvents.length > 200) allEvents.length = 200;
+        if (data.metrics) updateMetrics(data.metrics);
+        if (data.event.type === 'database') {
+          const badge = document.getElementById('navMemoryCount');
+          if (badge) {
+            badge.classList.remove('db-pulse');
+            void badge.offsetWidth;
+            badge.classList.add('db-pulse');
+          }
+        }
+        renderEvents();
+        renderOverviewRecent();
+        if (autoScroll) eventsStream.scrollTop = 0;
+      } else if (data.type === 'health_check') {
+        updateStatus(data);
+      } else if (data.type === 'voice_update') {
+        updateVoiceUI(data.voice);
+      } else if (data.type === 'filter_update') {
+        filteredUsersList = data.users || [];
+        updateFilterBadge(data.count);
+        renderFilterTable(filteredUsersList);
+      } else if (data.type === 'logs_cleared') {
+        allEvents = [];
+        renderEvents();
+        renderOverviewRecent();
+      } else if (data.type === 'restarting') {
+        if (!isRestarting) triggerRestartProgressUI(data.message);
+      }
+    }
+
+    async function refreshAllStatus() {
+      try {
+        const res = await fetch('/api/status', { cache: 'no-store' });
+        const data = await res.json();
+        updateStatus(data);
+        if (data.metrics) updateMetrics(data.metrics);
+        showToast('Status refreshed');
+      } catch (e) {
+        console.error('Status refresh failed', e);
+      }
+    }
+
+    function updateStatus(data) {
+      if (data.uptime) uptimeDisplay.textContent = data.uptime;
+
+      if (data.user_filters) {
+        updateFilterBadge(data.user_filters.count);
+        if (Array.isArray(data.user_filters.users)) {
+          filteredUsersList = data.user_filters.users;
+          renderFilterTable(filteredUsersList);
+        }
+      }
+
+      if (data.mode) {
+        updateActiveModeButtons(data.mode, data.gemini ? data.gemini.routing_mode : null);
+      }
+
+      if (data.lm_studio) {
+        const lm = data.lm_studio;
+        const currentTarget = lm.target_model || 'google/gemma-4-12b-qat';
+        lmModelCode.textContent = currentTarget;
+        const input = document.getElementById('lmModelInput');
+        if (input && document.activeElement !== input) input.value = currentTarget;
+
+        if (lm.online) {
+          lmStatusPill.className = 'card-status-pill pill-green';
+          lmStatusPill.textContent = 'Online';
+          lmDetailDesc.textContent = `Connected at ${lm.url}`;
+
+          const chipsContainer = document.getElementById('lmDetectedChips');
+          if (chipsContainer && lm.info) {
+            const rawModels = lm.info.split(',').map(s => s.trim()).filter(Boolean);
+            if (rawModels.length > 0 && !rawModels[0].toLowerCase().includes('offline') && !rawModels[0].toLowerCase().includes('auth')) {
+              chipsContainer.innerHTML = rawModels.map(m => {
+                const isActive = m === currentTarget;
+                return `
+                  <span
+                    class="lm-model-chip ${isActive ? 'active' : ''}"
+                    title="Click to switch LM Studio to ${escapeHtml(m)}"
+                    data-model="${escapeHtml(m)}"
+                    onclick="saveCustomLmModel(this.dataset.model)"
+                  >${escapeHtml(m)}</span>
+                `;
+              }).join('');
+            }
+          }
+        } else {
+          if (lm.info && lm.info.includes('401')) {
+            lmStatusPill.className = 'card-status-pill pill-yellow';
+            lmStatusPill.textContent = 'Auth Required';
+          } else {
+            lmStatusPill.className = 'card-status-pill pill-red';
+            lmStatusPill.textContent = 'Offline';
+          }
+          lmDetailDesc.textContent = lm.error || `Server offline on ${lm.url}`;
+          const chipsContainer = document.getElementById('lmDetectedChips');
+          if (chipsContainer) chipsContainer.innerHTML = '';
+        }
+      }
+
+      if (data.gemini) {
+        const gem = data.gemini;
+        updateActiveGeminiButtons(gem.routing_mode);
+        updateGeminiThinkingUI(gem.thinking !== false);
+
+        if (gem.routing_mode === 'auto') {
+          geminiModelCode.textContent = 'Auto (3.5 Lite <-> 4 Hydrogen)';
+        } else if (gem.routing_mode === 'flash') {
+          geminiModelCode.textContent = gem.flash_model || 'gemini-4-hydrogen';
+        } else {
+          geminiModelCode.textContent = gem.flash_lite_model || 'gemini-3.5-flash-lite';
+        }
+
+        if (gem.configured) {
+          geminiStatusPill.className = 'card-status-pill pill-green';
+          geminiStatusPill.textContent = 'Ready';
+          if (gem.routing_mode === 'auto') geminiDetailDesc.textContent = 'Gemma 4 12B router enabled';
+          else if (gem.routing_mode === 'flash') geminiDetailDesc.textContent = `Locked to ${gem.flash_model || 'gemini-4-hydrogen'}`;
+          else geminiDetailDesc.textContent = `Locked to ${gem.flash_lite_model || 'gemini-3.5-flash-lite'}`;
+        } else {
+          geminiStatusPill.className = 'card-status-pill pill-yellow';
+          geminiStatusPill.textContent = 'No API Key';
+          geminiDetailDesc.textContent = 'Set GEMINI_API_KEY in .env';
+        }
+      }
+
+      if (data.voice) {
+        updateVoiceUI(data.voice);
+      }
+
+      if (data.memory) {
+        const memBadge = document.getElementById('navMemoryCount');
+        if (memBadge) memBadge.textContent = data.memory.enabled ? (data.memory.profiles_count || 0) : 'off';
+      }
+
+      if (data.metrics) {
+        updateMetrics(data.metrics);
+      }
+    }
+
+    function updateMetrics(m) {
+      if (!m) return;
+      document.getElementById('statTotalRequests').textContent = m.total_requests ?? 0;
+      document.getElementById('statAvgLatency').textContent = `${m.avg_duration ?? 0}s`;
+      document.getElementById('statToolCalls').textContent = m.tool_calls ?? 0;
+      document.getElementById('statDBReads').textContent = m.db_reads ?? 0;
+      document.getElementById('statDBWrites').textContent = m.db_writes ?? 0;
+      document.getElementById('statFallback').textContent = m.gemini_fallback ?? 0;
+
+      const errEl = document.getElementById('statErrors');
+      if (errEl) {
+        const errs = m.errors || 0;
+        errEl.textContent = `${errs} error${errs === 1 ? '' : 's'}`;
+        errEl.style.color = errs > 0 ? 'var(--accent-rose)' : 'var(--text-muted)';
+      }
+
+      const navStream = document.getElementById('navStreamCount');
+      if (navStream) navStream.textContent = allEvents.length;
+
+      renderLatencySparkline(m.recent_durations || []);
+      renderModelBreakdown(m);
+    }
+
+    function renderLatencySparkline(durations) {
+      const container = document.getElementById('latencySparkline');
+      const minEl = document.getElementById('latencyMin');
+      const avgEl = document.getElementById('latencyAvg');
+      const maxEl = document.getElementById('latencyMax');
+      const latEl = document.getElementById('latencyLatest');
+
+      if (!durations || durations.length === 0) {
+        if (minEl) minEl.textContent = 'min --';
+        if (avgEl) avgEl.textContent = 'avg --';
+        if (maxEl) maxEl.textContent = 'max --';
+        if (latEl) latEl.textContent = 'latest --';
+        if (container) container.innerHTML = '<span class="spark-empty">Waiting for completed requests...</span>';
+        return;
+      }
+
+      const min = Math.min(...durations);
+      const max = Math.max(...durations);
+      const avg = durations.reduce((a, b) => a + b, 0) / durations.length;
+      const latest = durations[durations.length - 1];
+
+      if (minEl) minEl.textContent = `min ${min.toFixed(1)}s`;
+      if (avgEl) avgEl.textContent = `avg ${avg.toFixed(1)}s`;
+      if (maxEl) maxEl.textContent = `max ${max.toFixed(1)}s`;
+      if (latEl) latEl.textContent = `latest ${latest.toFixed(1)}s`;
+
+      const w = 420;
+      const h = 84;
+      const pad = 6;
+      const range = Math.max(0.2, max - min);
+      const pts = durations.map((v, i) => {
+        const x = durations.length === 1 ? w / 2 : pad + (i / (durations.length - 1)) * (w - pad * 2);
+        const y = h - pad - ((v - min) / range) * (h - pad * 2);
+        return [Number(x.toFixed(1)), Number(y.toFixed(1))];
+      });
+
+      const linePoints = pts.map(p => `${p[0]},${p[1]}`).join(' ');
+      const firstX = pts[0][0];
+      const last = pts[pts.length - 1];
+      const areaPoints = `${firstX},${h - 2} ${linePoints} ${last[0]},${h - 2}`;
+
+      container.innerHTML = `
+        <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-label="Latency trend sparkline">
+          <defs>
+            <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <polygon points="${areaPoints}" fill="url(#sparkGrad)" />
+          <polyline fill="none" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${linePoints}" />
+          <circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="#f8fafc" stroke="#38bdf8" stroke-width="2" />
+        </svg>
+      `;
+    }
+
+    function renderModelBreakdown(m) {
+      const lm = m.lm_studio_success || 0;
+      const lite = m.gemini_flash_lite_calls || 0;
+      const flash = m.gemini_flash_calls || 0;
+      const upg = m.gemini_upgrades || 0;
+      const total = lm + lite + flash;
+
+      document.getElementById('legendLmCount').textContent = lm;
+      document.getElementById('legendLiteCount').textContent = lite;
+      document.getElementById('legendFlashCount').textContent = flash;
+      document.getElementById('legendUpgradeCount').textContent = upg;
+      document.getElementById('breakdownTotalPill').textContent = `${total} call${total === 1 ? '' : 's'}`;
+
+      const bar = document.getElementById('modelBreakdownBar');
+      if (!bar) return;
+      if (total <= 0) {
+        bar.innerHTML = '';
+        return;
+      }
+
+      const pct = (n) => ((n / total) * 100).toFixed(1);
+      bar.innerHTML = `
+        <div class="bar-seg" style="width:${pct(lm)}%; background: var(--accent-emerald);" title="LM Studio: ${lm}"></div>
+        <div class="bar-seg" style="width:${pct(lite)}%; background: var(--accent-sky);" title="3.5 Flash Lite: ${lite}"></div>
+        <div class="bar-seg" style="width:${pct(flash)}%; background: var(--accent-indigo);" title="4 Hydrogen: ${flash}"></div>
+      `;
+    }
+
+    // Engine Controls
+    function updateActiveModeButtons(mode, geminiRoutingMode) {
+      document.querySelectorAll('.routing-mode-buttons .mode-btn').forEach(btn => btn.classList.remove('active'));
+      const modeDesc = document.getElementById('modeDesc');
+      const gemCardLabel = document.getElementById('geminiCardLabel');
+
+      if (mode === 'auto') {
+        document.getElementById('btnModeAuto')?.classList.add('active');
+        modeBadge.className = 'card-status-pill pill-purple';
+        modeBadge.textContent = 'Auto Fallback';
+        if (modeDesc) modeDesc.textContent = 'LM Studio primary with automatic Gemini failover.';
+        if (gemCardLabel) gemCardLabel.textContent = 'Cloud Engine (Fallback)';
+      } else if (mode === 'lm_studio') {
+        document.getElementById('btnModeLM')?.classList.add('active');
+        modeBadge.className = 'card-status-pill pill-cyan';
+        modeBadge.textContent = 'LM Studio Only';
+        if (modeDesc) modeDesc.textContent = 'Dedicated local inference via LM Studio server.';
+        if (gemCardLabel) gemCardLabel.textContent = 'Cloud Engine (Standby)';
+      } else if (mode === 'gemini') {
+        document.getElementById('btnModeGemini')?.classList.add('active');
+        modeBadge.className = 'card-status-pill pill-green';
+        if (gemCardLabel) gemCardLabel.textContent = 'Cloud Engine (Active)';
+        if (geminiRoutingMode === 'flash') {
+          modeBadge.textContent = 'Gemini (4 Hydrogen)';
+          if (modeDesc) modeDesc.textContent = 'Direct Gemini API locked to 4 Hydrogen.';
+        } else if (geminiRoutingMode === 'flash_lite') {
+          modeBadge.textContent = 'Gemini (3.5 Lite)';
+          if (modeDesc) modeDesc.textContent = 'Direct Gemini API locked to 3.5 Flash Lite.';
+        } else {
+          modeBadge.textContent = 'Gemini (Auto)';
+          if (modeDesc) modeDesc.textContent = 'Direct Gemini API with Gemma 4 12B router (3.5 Lite <-> 4 Hydrogen).';
+        }
+      }
+    }
+
+    function updateActiveGeminiButtons(geminiRoutingMode) {
+      document.querySelectorAll('.gemini-mode-buttons .mode-btn').forEach(btn => btn.classList.remove('active'));
+      if (geminiRoutingMode === 'flash') document.getElementById('btnGeminiFlash')?.classList.add('active');
+      else if (geminiRoutingMode === 'flash_lite') document.getElementById('btnGeminiFlashLite')?.classList.add('active');
+      else document.getElementById('btnGeminiAuto')?.classList.add('active');
+    }
+
+    async function switchMode(newMode) {
+      try {
+        const res = await fetch('/api/mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: newMode })
+        });
+        const data = await res.json();
+        if (data.success) updateActiveModeButtons(data.mode, data.gemini_mode);
+      } catch (e) {
+        console.error('Failed to change mode', e);
+      }
+    }
+
+    async function switchGeminiMode(newRoutingMode) {
+      try {
+        const res = await fetch('/api/gemini_mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: newRoutingMode, activate_gemini: true })
+        });
+        const data = await res.json();
+        if (data.success) {
+          updateActiveGeminiButtons(data.gemini_mode);
+          if (data.operating_mode) updateActiveModeButtons(data.operating_mode, data.gemini_mode);
+        }
+      } catch (e) {
+        console.error('Failed to change Gemini routing mode', e);
+      }
+    }
+
+    function updateGeminiThinkingUI(enabled) {
+      const toggle = document.getElementById('geminiThinkingToggle');
+      const sub = document.getElementById('geminiThinkingSub');
+      const isOn = Boolean(enabled);
+      if (toggle) toggle.checked = isOn;
+      if (sub) sub.textContent = isOn ? 'On (1024 token budget)' : 'Off (minimal / direct output)';
+    }
+
+    async function toggleGeminiThinking(enabled) {
+      const isOn = Boolean(enabled);
+      updateGeminiThinkingUI(isOn);
+      try {
+        const res = await fetch('/api/gemini_thinking', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: isOn })
+        });
+        const data = await res.json();
+        if (data.success) {
+          updateGeminiThinkingUI(data.thinking);
+          showToast(`Gemini Thinking ${data.thinking ? 'enabled' : 'disabled'}`);
+        } else {
+          updateGeminiThinkingUI(!isOn);
+        }
+      } catch (e) {
+        console.error('Failed to toggle Gemini thinking', e);
+        updateGeminiThinkingUI(!isOn);
+      }
+    }
+
+    async function saveCustomLmModel(modelName) {
+      const input = document.getElementById('lmModelInput');
+      const btn = document.getElementById('btnSaveLmModel');
+      const model = (modelName !== undefined && modelName !== null && modelName !== '')
+        ? String(modelName).trim()
+        : (input ? input.value.trim() : '');
+
+      if (!model) {
+        showToast('Enter a valid LM Studio model identifier.');
+        if (input) input.focus();
+        return;
+      }
+
+      if (input) input.value = model;
+      if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+
+      try {
+        const res = await fetch('/api/lm_model', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: model })
+        });
+        const data = await res.json();
+        if (data.success) {
+          lmModelCode.textContent = data.model;
+          showToast(`LM Studio model set to ${data.model}`);
+        } else {
+          showToast('Error: ' + (data.error || 'Failed to save model'));
+        }
+      } catch (err) {
+        showToast('Network error saving model: ' + err.message);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Set Model'; }
+      }
+    }
+
+    // Voice Calls View & Overview Summary
+    async function fetchVoiceStatus() {
+      try {
+        const res = await fetch('/api/voice', { cache: 'no-store' });
+        const data = await res.json();
+        if (data.voice) updateVoiceUI(data.voice);
+      } catch (e) {
+        console.error('Failed to load voice status', e);
+      }
+    }
+
+    function formatDurationSec(secs) {
+      const s = Math.max(0, Number(secs) || 0);
+      const mins = Math.floor(s / 60);
+      const rem = s % 60;
+      return `${mins}m ${rem}s`;
+    }
+
+    function updateVoiceUI(voice) {
+      if (!voice) return;
+      lastVoiceData = voice;
+      const sessions = voice.sessions || [];
+      const activeCount = sessions.length;
+
+      const navVoiceCount = document.getElementById('navVoiceCount');
+      if (navVoiceCount) {
+        navVoiceCount.textContent = activeCount;
+        navVoiceCount.className = activeCount > 0 ? 'nav-badge live' : 'nav-badge';
+      }
+
+      const topVoicePill = document.getElementById('topVoicePill');
+      if (topVoicePill) {
+        topVoicePill.textContent = activeCount > 0 ? `Voice Live (${activeCount})` : 'Voice Idle';
+        topVoicePill.className = activeCount > 0 ? 'card-status-pill pill-green' : 'card-status-pill';
+      }
+
+      const liveModel = voice.model || 'gemini-4-live';
+      document.getElementById('voiceConfiguredModel').textContent = liveModel;
+      const voiceModelInput = document.getElementById('voiceModelInput');
+      if (voiceModelInput && document.activeElement !== voiceModelInput) {
+        voiceModelInput.value = liveModel;
+      }
+      document.getElementById('voiceConfiguredPersona').textContent = `Voice: ${voice.default_voice || 'Aoede'}`;
+      const voiceBadge = document.getElementById('voiceActiveBadge');
+      if (voiceBadge) {
+        voiceBadge.textContent = `${activeCount} Active`;
+        voiceBadge.className = activeCount > 0 ? 'card-status-pill pill-green' : 'card-status-pill';
+      }
+
+      // Overview Voice Summary
+      const ovBody = document.getElementById('overviewVoiceBody');
+      if (ovBody) {
+        if (activeCount === 0) {
+          ovBody.innerHTML = `No active Discord voice calls. Use <span class="mono">/join</span> in Discord to connect <span class="mono">${escapeHtml(voice.model || 'gemini-4-live')}</span>.`;
+        } else {
+          ovBody.innerHTML = sessions.map(s => `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:var(--bg-canvas); border:1px solid var(--border); border-radius:var(--radius-sm); margin-top:6px;">
+              <div style="min-width:0;">
+                <div style="color:var(--text-primary); font-weight:600; font-size:0.82rem;">#${escapeHtml(s.channel_name)} &middot; ${escapeHtml(s.guild_name)}</div>
+                <div class="mono" style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(s.voice_name)} &middot; ${s.dave_ready ? 'DAVE E2EE' : 'Standard'} &middot; ${s.participants.length} user(s)</div>
+              </div>
+              <button class="btn-danger" data-gid="${escapeHtml(s.guild_id)}" onclick="disconnectVoiceSession(this.dataset.gid)" style="padding:4px 9px; font-size:0.72rem;">Disconnect</button>
+            </div>
+          `).join('');
+        }
+      }
+
+      // Voice Calls View Container
+      const container = document.getElementById('voiceSessionsContainer');
+      if (!container) return;
+      if (activeCount === 0) {
+        container.innerHTML = `
+          <div class="card" style="grid-column: 1 / -1; align-items: center; text-align: center; padding: 36px 20px;">
+            <div style="font-size: 0.92rem; font-weight: 600; color: var(--text-primary);">No active voice call sessions</div>
+            <div class="card-sub">Join a voice channel in Discord and run <span class="mono">/join</span> to start a <span class="mono">${escapeHtml(voice.model || 'gemini-4-live')}</span> conversation.</div>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = sessions.map(s => {
+        const turnsHtml = (s.recent_turns && s.recent_turns.length > 0)
+          ? s.recent_turns.slice().reverse().map(t => `
+              <div class="transcript-turn">
+                <div style="display:flex; justify-content:space-between; color:var(--text-muted); font-size:0.68rem;">
+                  <span class="mono">Turn</span>
+                  <span class="mono">${escapeHtml(t.timestamp)}</span>
+                </div>
+                <div><span style="color:var(--accent-sky); font-weight:600;">User:</span> ${escapeHtml(t.user)}</div>
+                <div><span style="color:var(--accent-emerald); font-weight:600;">Gemini:</span> ${escapeHtml(t.assistant)}</div>
+              </div>
+            `).join('')
+          : '<div class="card-sub">No spoken turns recorded yet in this session.</div>';
+
+        const participantsText = (s.participants && s.participants.length > 0)
+          ? s.participants.map(p => `<span class="event-tag">${escapeHtml(p)}</span>`).join(' ')
+          : '<span class="card-sub">No non-bot participants</span>';
+
+        return `
+          <div class="card" style="gap: 12px;">
+            <div class="card-header">
+              <div>
+                <div class="card-kicker">${escapeHtml(s.guild_name)}</div>
+                <div class="card-title">#${escapeHtml(s.channel_name)}</div>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <span class="card-status-pill ${s.dave_ready ? 'pill-green' : 'pill-yellow'}">${s.dave_ready ? `DAVE v${s.dave_protocol_version} Ready` : 'DAVE Pending'}</span>
+                <button class="btn-danger" data-gid="${escapeHtml(s.guild_id)}" onclick="disconnectVoiceSession(this.dataset.gid)">Disconnect</button>
+              </div>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <span class="mini-stat">${escapeHtml(s.model)}</span>
+              <span class="mini-stat">Voice: ${escapeHtml(s.voice_name)}</span>
+              <span class="mini-stat">${s.listening ? 'Two-Way Audio' : 'Speak-Only'}</span>
+              <span class="mini-stat">Uptime: ${formatDurationSec(s.uptime_seconds)}</span>
+            </div>
+
+            <div>
+              <div class="card-kicker" style="margin-bottom:5px;">Participants</div>
+              <div style="display:flex; flex-wrap:wrap; gap:5px;">${participantsText}</div>
+            </div>
+
+            <div class="lm-input-row">
+              <input type="text" class="input-ctrl" id="voiceSayInput-${escapeHtml(s.guild_id)}" placeholder="Send a text prompt into this voice call..." onkeydown="if(event.key==='Enter') sendVoiceSayPrompt('${escapeHtml(s.guild_id)}')" />
+              <button class="btn-primary" data-gid="${escapeHtml(s.guild_id)}" onclick="sendVoiceSayPrompt(this.dataset.gid)">Send Prompt</button>
+            </div>
+
+            <div>
+              <div class="card-kicker" style="margin-bottom:5px;">Recent Call Transcripts</div>
+              <div class="transcript-list">${turnsHtml}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function sendVoiceSayPrompt(guildId) {
+      const input = document.getElementById(`voiceSayInput-${guildId}`);
+      const message = input ? input.value.trim() : '';
+      if (!message) {
+        showToast('Enter a prompt to speak into the voice call.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/voice/say', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ guild_id: guildId, message: message })
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (input) input.value = '';
+          showToast('Prompt sent into live voice call');
+        } else {
+          showToast('Error: ' + (data.error || 'Could not send prompt'));
+        }
+      } catch (e) {
+        showToast('Network error sending voice prompt');
+      }
+    }
+
+    async function saveVoiceLiveModel(explicitModel) {
+      const input = document.getElementById('voiceModelInput');
+      const model = (explicitModel !== undefined ? String(explicitModel) : (input ? input.value : '')).trim();
+      if (!model) {
+        showToast('Enter a Gemini Live model identifier.');
+        return;
+      }
+      const btn = document.getElementById('btnSaveVoiceModel');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/voice/model', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model })
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (data.voice) updateVoiceUI(data.voice);
+          showToast(`Gemini Live model set to ${data.model}`);
+        } else {
+          showToast('Error: ' + (data.error || 'Could not update live model'));
+        }
+      } catch (e) {
+        showToast('Network error updating live model');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function disconnectVoiceSession(guildId) {
+      try {
+        const res = await fetch('/api/voice/disconnect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ guild_id: guildId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (data.voice) updateVoiceUI(data.voice);
+          showToast('Disconnected from voice call');
+        } else {
+          showToast('Error: ' + (data.error || 'Could not disconnect'));
+        }
+      } catch (e) {
+        showToast('Network error disconnecting voice call');
+      }
+    }
+
+    // Event Filtering & Stream Rendering
+    function isDbWriteEvent(evt) {
+      if (evt.type !== 'database') return false;
+      const d = evt.details || {};
+      if (d.operation === 'WRITE') return true;
+      const act = (d.action || '').toUpperCase();
+      return act.includes('INSERT') || act.includes('WRITE') || act.includes('UPDATE') || act.includes('COMMIT');
+    }
+
+    function isDbReadEvent(evt) {
+      return evt.type === 'database' && !isDbWriteEvent(evt);
+    }
+
+    function isVoiceEvent(evt) {
+      if (evt.request_id && String(evt.request_id).startsWith('voice_')) return true;
+      return String(evt.title || '').toLowerCase().includes('voice');
+    }
+
+    function getDotColor(evt) {
+      if (evt.type === 'error') return 'var(--accent-rose)';
+      if (evt.type === 'fallback' || evt.type === 'warning' || evt.type === 'generating') return 'var(--accent-amber)';
+      if (evt.type === 'completed' || evt.type === 'response' || isDbWriteEvent(evt)) return 'var(--accent-emerald)';
+      if (evt.type === 'database') return 'var(--accent-violet)';
+      if (evt.type === 'status') return 'var(--accent-indigo)';
+      return 'var(--accent-sky)';
+    }
+
+    function renderOverviewRecent() {
+      const container = document.getElementById('overviewRecentEvents');
+      const navStream = document.getElementById('navStreamCount');
+      if (navStream) navStream.textContent = allEvents.length;
+      if (!container) return;
+
+      if (!allEvents.length) {
+        container.innerHTML = '<div class="card-sub">No events captured yet in this session.</div>';
+        return;
+      }
+
+      container.innerHTML = '';
+      allEvents.slice(0, 6).forEach(evt => {
+        const row = document.createElement('div');
+        row.className = 'compact-event-row';
+        row.onclick = () => openModal(evt);
+        row.innerHTML = `
+          <div class="compact-event-left">
+            <span class="type-dot" style="background:${getDotColor(evt)};"></span>
+            <span class="compact-event-title">${escapeHtml(evt.title)}</span>
+          </div>
+          <span class="mono" style="font-size:0.71rem; color:var(--text-muted); flex-shrink:0;">${escapeHtml(evt.timestamp)}</span>
+        `;
+        container.appendChild(row);
+      });
+    }
+
+    function setFilter(filter) {
+      currentFilter = filter;
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.filter === filter);
+      });
+      renderEvents();
+    }
+
+    function onSearchInput() {
+      const input = document.getElementById('logSearchInput');
+      searchTerm = input ? input.value.trim().toLowerCase() : '';
+      renderEvents();
+    }
+
+    function toggleAutoScroll() {
+      autoScroll = !autoScroll;
+      document.getElementById('autoScrollText').textContent = autoScroll ? 'ON' : 'OFF';
+    }
+
+    function scrollToTop() {
+      eventsStream.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    async function clearLogs() {
+      try {
+        await fetch('/api/clear-logs', { method: 'POST' });
+        showToast('Event logs cleared');
+      } catch (e) {
+        console.error('Failed to clear logs', e);
+      }
+    }
+
+    function renderEvents() {
+      const filtered = allEvents.filter(e => {
+        if (currentFilter === 'tool') {
+          if (e.type !== 'tool' && e.type !== 'presence') return false;
+        } else if (currentFilter === 'db_read') {
+          if (!isDbReadEvent(e)) return false;
+        } else if (currentFilter === 'db_write') {
+          if (!isDbWriteEvent(e)) return false;
+        } else if (currentFilter === 'voice') {
+          if (!isVoiceEvent(e)) return false;
+        } else if (currentFilter !== 'all') {
+          if (e.type !== currentFilter) return false;
+        }
+
+        if (searchTerm) {
+          const hay = (
+            (e.title || '') + ' ' + (e.type || '') + ' ' + JSON.stringify(e.details || {})
+          ).toLowerCase();
+          if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+      });
+
+      logCounterBadge.textContent = `${filtered.length} of ${allEvents.length} events`;
+
+      if (filtered.length === 0) {
+        eventsStream.innerHTML = '';
+        eventsStream.appendChild(emptyState);
+        emptyState.style.display = 'flex';
+        return;
+      }
+
+      emptyState.style.display = 'none';
+      eventsStream.innerHTML = '';
+      filtered.forEach(evt => eventsStream.appendChild(createEventCard(evt)));
+      if (autoScroll) eventsStream.scrollTop = 0;
+    }
+
+    function createEventCard(evt) {
+      const card = document.createElement('div');
+      card.onclick = () => openModal(evt);
+
+      let cardClass = `event-card event-${evt.type}`;
+      if (evt.type === 'database') {
+        cardClass = isDbWriteEvent(evt) ? 'event-card event-db-write' : 'event-card event-db-read';
+      } else if (evt.type === 'presence') {
+        cardClass = 'event-card event-tool';
+      }
+      card.className = cardClass;
+
+      let tags = `<span class="event-tag">${escapeHtml(evt.type.toUpperCase())}</span>`;
+      const d = evt.details || {};
+      if (d.tool_name) tags += `<span class="event-tag" style="color:var(--accent-sky);">${escapeHtml(d.tool_name)}</span>`;
+      if (d.user) tags += `<span class="event-tag">${escapeHtml(d.user)}</span>`;
+      if (d.preferred_name && !d.user) tags += `<span class="event-tag">@${escapeHtml(d.preferred_name)}</span>`;
+      if (d.channel) tags += `<span class="event-tag">${escapeHtml(d.channel)}</span>`;
+      if (d.model) tags += `<span class="event-tag" style="color:var(--accent-indigo);">${escapeHtml(d.model)}</span>`;
+      if (d.duration) tags += `<span class="event-tag" style="color:var(--accent-emerald);">${escapeHtml(d.duration)}s</span>`;
+
+      let body = '';
+      if (evt.type === 'tool') {
+        const inp = typeof d.tool_input === 'string' ? d.tool_input : JSON.stringify(d.tool_input || {});
+        const out = d.answer_summary || (d.tool_output ? JSON.stringify(d.tool_output) : 'OK');
+        body = `
+          <div class="tool-flow">
+            <div class="tool-box">
+              <div class="tool-box-lbl">Input</div>
+              <div class="mono">${escapeHtml(inp)}</div>
+            </div>
+            <div class="tool-box">
+              <div class="tool-box-lbl" style="color:var(--accent-emerald);">Output</div>
+              <div style="color:#a7f3d0;">${escapeHtml(out)}</div>
+            </div>
+          </div>
+        `;
+      } else if (d.user_transcript || d.assistant_transcript) {
+        body = `
+          <div class="tool-flow">
+            <div class="tool-box"><div class="tool-box-lbl">Heard</div><div>${escapeHtml(d.user_transcript || '')}</div></div>
+            <div class="tool-box"><div class="tool-box-lbl" style="color:var(--accent-emerald);">Spoken</div><div>${escapeHtml(d.assistant_transcript || '')}</div></div>
+          </div>
+        `;
+      } else if (d.prompt) {
+        body = `<div class="event-body">Prompt: ${escapeHtml(d.prompt)}</div>`;
+      } else if (d.response) {
+        const snippet = d.response.length > 260 ? d.response.slice(0, 260) + '...' : d.response;
+        body = `<div class="event-body">${escapeHtml(snippet)}</div>`;
+      } else if (d.answer_summary) {
+        body = `<div class="event-body">${escapeHtml(d.answer_summary)}</div>`;
+      } else if (d.reason) {
+        body = `<div class="event-body" style="color:#fcd34d;">Reason: ${escapeHtml(d.reason)}</div>`;
+      } else if (d.error) {
+        body = `<div class="event-body" style="color:#fda4af;">Error: ${escapeHtml(d.error)}</div>`;
+      }
+
+      card.innerHTML = `
+        <div class="event-top">
+          <div class="event-title-wrap">
+            <span>${escapeHtml(evt.title)}</span>
+            ${tags}
+          </div>
+          <span class="mono" style="font-size:0.72rem; color:var(--text-muted); flex-shrink:0;">${escapeHtml(evt.timestamp)}</span>
+        </div>
+        ${body}
+      `;
+      return card;
+    }
+
+    // Event Inspection Drawer
+    function openModal(evt) {
+      const modal = document.getElementById('detailModal');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalBody = document.getElementById('modalBody');
+
+      let uid = '';
+      let uname = '';
+      if (evt.details) {
+        if (evt.details.target_user_id) uid = String(evt.details.target_user_id).trim();
+        else if (evt.details.user_id) uid = String(evt.details.user_id).trim();
+        else if (evt.details.user) {
+          const m = String(evt.details.user).match(/^(.*?)\s*\(ID:\s*(\d+)\)/);
+          if (m) { uname = m[1].trim(); uid = m[2].trim(); }
+        }
+      }
+
+      const quickFilterBtn = (uid && /^\d+$/.test(uid))
+        ? `<button class="btn-danger" data-uid="${escapeHtml(uid)}" data-uname="${escapeHtml(uname)}" onclick="quickFilterUser(this.dataset.uid, this.dataset.uname)" style="padding:4px 9px; font-size:0.72rem;">Block User</button>`
+        : '';
+
+      modalTitle.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(evt.title)}</span>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            ${quickFilterBtn}
+            <button class="btn-ghost" data-event-id="${escapeHtml(evt.id)}" onclick="copyEventJson(event, this.dataset.eventId)" style="padding:4px 9px; font-size:0.72rem;">Copy JSON</button>
+          </div>
+        </div>
+      `;
+
+      let html = `
+        <div class="modal-field">
+          <label>Event Metadata</label>
+          <div class="modal-field-content">${escapeHtml(evt.type.toUpperCase())} | ${escapeHtml(evt.id)} | ${escapeHtml(evt.timestamp)}${evt.request_id ? ` | req:${escapeHtml(evt.request_id)}` : ''}</div>
+        </div>
+      `;
+
+      const d = evt.details || {};
+      if (d.prompt) html += `<div class="modal-field"><label>Prompt</label><div class="modal-field-content">${escapeHtml(d.prompt)}</div></div>`;
+      if (d.response) html += `<div class="modal-field"><label>Response</label><div class="modal-field-content">${escapeHtml(d.response)}</div></div>`;
+      if (d.reason) html += `<div class="modal-field"><label>Diagnostic Reason</label><div class="modal-field-content" style="color:#fcd34d;">${escapeHtml(d.reason)}</div></div>`;
+      if (d.error) html += `<div class="modal-field"><label>Error</label><div class="modal-field-content" style="color:#fda4af;">${escapeHtml(d.error)}</div></div>`;
+      html += `<div class="modal-field"><label>Raw JSON Payload</label><div class="modal-field-content">${escapeHtml(JSON.stringify(evt, null, 2))}</div></div>`;
+
+      modalBody.innerHTML = html;
+      modal.classList.add('open');
+    }
+
+    function copyEventJson(e, eventId) {
+      if (e) e.stopPropagation();
+      const target = allEvents.find(ev => ev.id === eventId);
+      if (target && navigator.clipboard) {
+        navigator.clipboard.writeText(JSON.stringify(target, null, 2)).then(() => {
+          showToast('Event JSON copied to clipboard');
+        });
+      }
+    }
+
+    function closeModal(e) {
+      if (!e || e.target.id === 'detailModal' || e.target.classList.contains('modal-close')) {
+        document.getElementById('detailModal').classList.remove('open');
+      }
+    }
+
+    // Restart Modal Logic
+    function openRestartModal() {
+      if (isRestarting) return;
+      document.getElementById('restartConfirmCard').style.display = 'flex';
+      document.getElementById('restartProgressCard').style.display = 'none';
+      document.getElementById('restartOverlay').classList.add('active');
+    }
+
+    function closeRestartModal() {
+      if (isRestarting) return;
+      document.getElementById('restartOverlay').classList.remove('active');
+    }
+
+    function handleRestartOverlayClick(e) {
+      if (e.target.id === 'restartOverlay' && !isRestarting) closeRestartModal();
+    }
+
+    function triggerRestartProgressUI(msg) {
+      isRestarting = true;
+      document.getElementById('restartConfirmCard').style.display = 'none';
+      document.getElementById('restartProgressCard').style.display = 'flex';
+      document.getElementById('restartOverlay').classList.add('active');
+      document.getElementById('restartProgressTitle').textContent = 'Restarting Bot Process...';
+      document.getElementById('restartProgressDesc').textContent = msg || 'Spawning fresh instance...';
+      document.getElementById('restartPollBadge').textContent = 'Initializing restart...';
+      const btn = document.getElementById('btnRestartBot');
+      if (btn) btn.disabled = true;
+      startRestartPolling();
+    }
+
+    async function executeBotRestart() {
+      triggerRestartProgressUI('Spawning a fresh Python instance and reloading edits...');
+      try { await fetch('/api/restart', { method: 'POST' }); } catch (err) {}
+    }
+
+    function startRestartPolling() {
+      if (restartPollInterval) { clearInterval(restartPollInterval); restartPollInterval = null; }
+      let attempts = 0;
+      const maxAttempts = 35;
+      setTimeout(() => {
+        restartPollInterval = setInterval(async () => {
+          attempts++;
+          document.getElementById('restartPollBadge').textContent = `Reconnecting (${attempts}/${maxAttempts})...`;
+          try {
+            const controller = new AbortController();
+            const tid = setTimeout(() => controller.abort(), 1200);
+            const res = await fetch('/api/status', { cache: 'no-store', signal: controller.signal });
+            clearTimeout(tid);
+            if (res.ok) {
+              clearInterval(restartPollInterval);
+              document.getElementById('restartProgressTitle').textContent = 'Bot Restarted';
+              document.getElementById('restartProgressDesc').textContent = 'Server back online. Reloading console...';
+              document.getElementById('restartPollBadge').textContent = 'Online';
+              setTimeout(() => window.location.reload(), 800);
+            }
+          } catch (e) {}
+          if (attempts >= maxAttempts) {
+            clearInterval(restartPollInterval);
+            document.getElementById('restartProgressTitle').textContent = 'Restart Timeout';
+            document.getElementById('restartProgressDesc').textContent = 'Check terminal output or reload manually.';
+            document.getElementById('btnForceReload').style.display = 'inline-flex';
+          }
+        }, 1000);
+      }, 1500);
+    }
+
+    // Memory DB View Logic
+    function showDbAlert(type, message) {
+      const banner = document.getElementById('dbAlertBanner');
+      if (!banner) return;
+      banner.className = `alert-banner ${type}`;
+      banner.textContent = message;
+      if (type === 'success') setTimeout(hideDbAlert, 6000);
+    }
+
+    function hideDbAlert() {
+      const banner = document.getElementById('dbAlertBanner');
+      if (banner) { banner.className = 'alert-banner'; banner.textContent = ''; }
+    }
+
+    async function refreshDatabaseInfo() {
+      try {
+        const res = await fetch('/api/memory/info');
+        const data = await res.json();
+        if (data.stats) {
+          const s = data.stats;
+          document.getElementById('textActiveDbFile').textContent = s.db_file || 'user_memory.db';
+          document.getElementById('textActiveDbPath').textContent = s.db_path || '...';
+          document.getElementById('textActiveDbProfiles').textContent = s.profiles_count || 0;
+          document.getElementById('textActiveDbFacts').textContent = s.active_facts_count !== undefined ? s.active_facts_count : (s.memories_count || 0);
+          document.getElementById('textActiveDbMemories').textContent = s.memories_count || 0;
+          document.getElementById('textActiveDbSize').textContent = `${s.db_size_kb || 0} KB`;
+          document.getElementById('navMemoryCount').textContent = s.profiles_count || 0;
+        }
+      } catch (e) {
+        console.error('Failed to fetch DB info', e);
+      }
+    }
+
+    async function executeSwitchDbPath() {
+      const input = document.getElementById('inputSwitchDbPath');
+      const newPath = input ? input.value.trim() : '';
+      if (!newPath) { showDbAlert('error', 'Enter a database filename or path.'); return; }
+
+      const btn = document.getElementById('btnSwitchDb');
+      btn.disabled = true;
+      btn.textContent = 'Switching...';
+      try {
+        const res = await fetch('/api/memory/set-db-path', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ db_path: newPath })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showDbAlert('success', `Database switched to ${data.stats.db_file}`);
+          input.value = '';
+          refreshDatabaseInfo();
+          loadMaskedUsersList();
+        } else {
+          showDbAlert('error', data.error || 'Failed to switch database.');
+        }
+      } catch (e) {
+        showDbAlert('error', 'Network error: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Switch DB';
+      }
+    }
+
+    async function loadMaskedUsersList() {
+      const dropdown = document.getElementById('selectUserDropdown');
+      if (!dropdown) return;
+      try {
+        const res = await fetch('/api/memory/users');
+        const data = await res.json();
+        const users = data.users || [];
+        dropdown.innerHTML = '<option value="">-- Choose Existing User (Masked) or Add New --</option>';
+        users.forEach(u => {
+          const opt = document.createElement('option');
+          opt.value = u.user_id;
+          const displayName = u.nickname || u.masked_nickname || 'Friend';
+          opt.textContent = `${displayName} (ID: ${u.user_id} | ${u.attributes_count} attrs | ${u.facts_count} facts)`;
+          opt.dataset.nick = displayName;
+          dropdown.appendChild(opt);
+        });
+        const newOpt = document.createElement('option');
+        newOpt.value = '__new__';
+        newOpt.textContent = '+ Enter New User ID';
+        dropdown.appendChild(newOpt);
+      } catch (e) {
+        console.error('Failed to load users', e);
+      }
+    }
+
+    function onUserDropdownChange() {
+      const dropdown = document.getElementById('selectUserDropdown');
+      const val = dropdown.value;
+      const memUserId = document.getElementById('memUserId');
+      const memNickname = document.getElementById('memNickname');
+      const selectedOpt = dropdown.options[dropdown.selectedIndex];
+      if (val && val !== '__new__') {
+        memUserId.value = val;
+        if (selectedOpt?.dataset.nick && !selectedOpt.dataset.nick.startsWith('User_')) memNickname.value = selectedOpt.dataset.nick;
+      } else if (val === '__new__') {
+        memUserId.value = '';
+        memNickname.value = '';
+        memUserId.focus();
+      }
+    }
+
+    function clearMemoryForm() {
+      ['memUserId', 'memNickname', 'memLocation', 'memAttributes', 'memFacts', 'selectUserDropdown']
+        .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    }
+
+    async function applyMemoryUpdate() {
+      const userId = document.getElementById('memUserId').value.trim();
+      if (!userId) { showDbAlert('error', 'Discord User ID is required.'); return; }
+
+      const nickname = document.getElementById('memNickname').value.trim();
+      const location = document.getElementById('memLocation').value.trim();
+      const rawAttrs = document.getElementById('memAttributes').value.trim();
+      const rawFacts = document.getElementById('memFacts').value.trim();
+      const saveMode = document.querySelector('input[name="memSaveMode"]:checked')?.value || 'merge';
+      const replace = saveMode === 'replace';
+
+      let attributes = {};
+      if (rawAttrs) {
+        if (rawAttrs.startsWith('{')) {
+          try { attributes = JSON.parse(rawAttrs); }
+          catch (e) { showDbAlert('error', 'Attributes JSON error: ' + e.message); return; }
+        } else {
+          rawAttrs.split('\n').forEach(line => {
+            const trimmed = line.trim();
+            const idx = trimmed.indexOf(':');
+            if (idx > 0) {
+              const k = trimmed.slice(0, idx).trim();
+              const v = trimmed.slice(idx + 1).trim();
+              if (k && v) attributes[k] = v;
+            }
+          });
+        }
+      }
+      if (location) attributes['Location'] = location;
+      const facts = rawFacts ? rawFacts.split('\n').map(l => l.trim()).filter(l => l.length > 2) : [];
+
+      const btn = document.getElementById('btnApplyMemory');
+      btn.disabled = true;
+      btn.textContent = 'Encrypting...';
+      try {
+        const res = await fetch('/api/memory/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId, nickname, location, attributes, facts, replace })
+        });
+        const data = await res.json();
+        if (data.success) {
+          clearMemoryForm();
+          showDbAlert('success', 'Encrypted with AES-128-CBC and committed to SQLite.');
+          refreshDatabaseInfo();
+          loadMaskedUsersList();
+        } else {
+          showDbAlert('error', data.error || 'Failed to save encrypted record.');
+        }
+      } catch (e) {
+        showDbAlert('error', 'Network error: ' + e.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Encrypt & Apply';
+      }
+    }
+
+    // User Filters View Logic
+    function showFilterAlert(type, message) {
+      const banner = document.getElementById('filterAlertBanner');
+      if (!banner) return;
+      banner.className = `alert-banner ${type}`;
+      banner.textContent = message;
+      if (type === 'success') setTimeout(hideFilterAlert, 6000);
+    }
+
+    function hideFilterAlert() {
+      const banner = document.getElementById('filterAlertBanner');
+      if (banner) { banner.className = 'alert-banner'; banner.textContent = ''; }
+    }
+
+    function clearFilterForm() {
+      ['filterUserIdInput', 'filterLabelInput', 'filterReasonInput', 'filterRecentUsersDropdown']
+        .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    }
+
+    function updateFilterBadge(count) {
+      const c = count || 0;
+      const navBadge = document.getElementById('navFilterCount');
+      const tableCount = document.getElementById('filterActiveCount');
+      if (navBadge) {
+        navBadge.textContent = c;
+        navBadge.className = c > 0 ? 'nav-badge warn' : 'nav-badge';
+      }
+      if (tableCount) tableCount.textContent = c;
+    }
+
+    async function loadFilterList() {
+      try {
+        const res = await fetch('/api/filters/users');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.users)) {
+          filteredUsersList = data.users;
+          renderFilterTable(data.users);
+          updateFilterBadge(data.count !== undefined ? data.count : data.users.length);
+        }
+      } catch (err) {
+        console.error('Failed to load filter list', err);
+      }
+    }
+
+    function renderFilterTable(users) {
+      const container = document.getElementById('filterTableContainer');
+      if (!container) return;
+      if (!users || users.length === 0) {
+        container.innerHTML = '<div class="card-sub" style="padding: 18px; text-align: center; border: 1px dashed var(--border); border-radius: var(--radius-md);">No users are currently filtered.</div>';
+        return;
+      }
+
+      const rows = users.map(u => `
+        <tr>
+          <td><span class="filter-user-pill">${escapeHtml(u.user_id)}</span></td>
+          <td>${escapeHtml(u.label || '--')}</td>
+          <td style="color:var(--text-secondary);">${escapeHtml(u.reason || 'None')}</td>
+          <td class="mono" style="font-size:0.72rem; color:var(--text-muted);">${escapeHtml(u.added_at || 'Recent')}</td>
+          <td style="text-align:right;">
+            <button class="btn-ghost" data-uid="${escapeHtml(u.user_id)}" onclick="submitRemoveFilter(this.dataset.uid)" style="padding:4px 9px; font-size:0.74rem;">Unblock</button>
+          </td>
+        </tr>
+      `).join('');
+
+      container.innerHTML = `
+        <table class="filter-table">
+          <thead><tr><th>User ID</th><th>Label</th><th>Reason</th><th>Blocked</th><th style="text-align:right;">Action</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      `;
+    }
+
+    async function submitAddFilter() {
+      const userId = document.getElementById('filterUserIdInput').value.trim();
+      const label = document.getElementById('filterLabelInput').value.trim();
+      const reason = document.getElementById('filterReasonInput').value.trim();
+      if (!userId) { showFilterAlert('error', 'Enter a valid Discord User ID.'); return; }
+
+      const btn = document.getElementById('btnAddFilterSubmit');
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/filters/users/add', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId, label, reason })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showFilterAlert('success', `Blocked Discord User ID ${userId}.`);
+          clearFilterForm();
+          loadFilterList();
+        } else {
+          showFilterAlert('error', data.error || 'Failed to add user.');
+        }
+      } catch (err) {
+        showFilterAlert('error', 'Network error: ' + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function submitRemoveFilter(userId) {
+      try {
+        const res = await fetch('/api/filters/users/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ user_id: userId })
+        });
+        const data = await res.json();
+        if (data.success) {
+          showFilterAlert('success', `Unblocked User ID ${userId}.`);
+          loadFilterList();
+        } else {
+          showFilterAlert('error', data.error || 'Failed to remove user.');
+        }
+      } catch (err) {
+        showFilterAlert('error', 'Network error: ' + err.message);
+      }
+    }
+
+    async function populateRecentUsersDropdown() {
+      const dropdown = document.getElementById('filterRecentUsersDropdown');
+      if (!dropdown) return;
+      const known = new Map();
+
+      (allEvents || []).forEach(evt => {
+        const d = evt.details || {};
+        let uid = d.target_user_id ? String(d.target_user_id).trim() : (d.user_id ? String(d.user_id).trim() : '');
+        let uname = '';
+        if (!uid && d.user) {
+          const m = String(d.user).match(/^(.*?)\s*\(ID:\s*(\d+)\)/);
+          if (m) { uname = m[1].trim(); uid = m[2].trim(); }
+        }
+        if (uid && /^\d+$/.test(uid) && !known.has(uid)) known.set(uid, uname || `User ${uid}`);
+      });
+
+      try {
+        const res = await fetch('/api/memory/users');
+        const data = await res.json();
+        (data.users || []).forEach(u => {
+          const uid = String(u.user_id).trim();
+          if (uid && !known.has(uid)) known.set(uid, u.nickname || u.masked_nickname || `User ${uid}`);
+        });
+      } catch (e) {}
+
+      let html = '<option value="">-- Choose User from Recent Activity or Database --</option>';
+      known.forEach((name, id) => {
+        const blocked = filteredUsersList.some(u => String(u.user_id) === String(id)) ? ' [BLOCKED]' : '';
+        html += `<option value="${escapeHtml(id)}" data-name="${escapeHtml(name)}">${escapeHtml(name)} (${escapeHtml(id)})${blocked}</option>`;
+      });
+      dropdown.innerHTML = html;
+    }
+
+    function onFilterRecentUserSelect() {
+      const dd = document.getElementById('filterRecentUsersDropdown');
+      if (!dd || !dd.value) return;
+      const opt = dd.options[dd.selectedIndex];
+      document.getElementById('filterUserIdInput').value = dd.value;
+      if (opt?.getAttribute('data-name')) document.getElementById('filterLabelInput').value = opt.getAttribute('data-name');
+    }
+
+    function quickFilterUser(userId, userName) {
+      closeModal();
+      switchView('filters');
+      document.getElementById('filterUserIdInput').value = userId || '';
+      document.getElementById('filterLabelInput').value = userName || '';
+    }
+
+    // Floating Jump-to-Newest Button & Keyboard Shortcuts
+    eventsStream.addEventListener('scroll', () => {
+      const btn = document.getElementById('jumpTopBtn');
+      if (btn) btn.classList.toggle('visible', eventsStream.scrollTop > 80);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+        closeRestartModal();
+        toggleMobileSidebar(false);
+        return;
+      }
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+
+      const viewMap = { '1': 'overview', '2': 'stream', '3': 'voice', '4': 'memory', '5': 'filters' };
+      if (viewMap[e.key]) {
+        switchView(viewMap[e.key]);
+      } else if (e.key === '/') {
+        e.preventDefault();
+        switchView('stream');
+        document.getElementById('logSearchInput')?.focus();
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      connectWS();
+      loadFilterList();
+    });
+  </script>
+</body>
+</html>
