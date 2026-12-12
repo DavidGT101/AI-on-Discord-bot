@@ -33,22 +33,40 @@ A Python Discord bot that routes messages to your local **LM Studio** model and 
 ## 📁 Project Structure
 
 ```
-GeminiOnDiscord/
+AI-on-Discord-bot/
 │
-├── venv/                 # Python virtual environment (created)
-├── bot.py                # Main Discord bot application
-├── llm_manager.py        # LLM routing, auto-fallback, & health diagnostics
-├── dashboard_server.py   # Web dashboard backend with WebSocket streaming
+├── .github/
+│   └── workflows/
+│       └── ci.yml            # GitHub Actions build, unit tests, and Clippy CI
+├── src/
+│   ├── main.rs               # Entry point, Serenity client startup, and unit tests
+│   ├── bot.rs                # Discord event handler and slash commands
+│   ├── config.rs             # Environment configuration loader and .env persistence
+│   ├── state.rs              # Shared application state, metrics, and channel history
+│   ├── llm.rs                # LM Studio & Gemini routing, vision, and failover
+│   ├── dashboard.rs          # Axum web dashboard backend and WebSocket API
+│   ├── memory.rs             # Encrypted SQLite user memory (Fernet AES-128-CBC)
+│   ├── user_filter.rs        # Blocked user ID filter manager
+│   ├── voice.rs              # Real-time Discord voice + Gemini Live + DAVE E2EE
+│   ├── opus_codec.rs         # Pure-Rust Opus audio encoder/decoder
+│   ├── search_tool.rs        # Real-time online web search grounding
+│   ├── time_utils.rs         # Timezone detection and live time context injection
+│   └── presence_utils.rs     # Discord member presence and activity formatting
 ├── web/
-│   └── dashboard.html    # Live monitoring web UI (dark glassmorphism)
-├── config.py             # Configuration loader from .env
-├── test_connection.py    # Diagnostic script to test connectivity
-├── requirements.txt      # Python dependencies
-├── .env                  # Your private keys and configuration
-├── .env.example          # Template configuration
-├── run.bat               # Windows 1-click launcher
-├── run.ps1               # PowerShell launcher
-└── README.md             # Documentation
+│   └── dashboard.html        # Live monitoring web UI
+├── Cargo.toml                # Rust crate manifest and dependencies
+├── Cargo.lock                # Locked dependency versions
+├── Dockerfile                # Multi-stage Docker image build
+├── docker-compose.yml        # Docker Compose service configuration
+├── .dockerignore             # Docker build context exclusions
+├── .gitignore                # Git exclusions for secrets, runtime data, and build artifacts
+├── .env.example              # Template environment configuration
+├── .env                      # Your private keys and configuration (gitignored)
+├── run.bat                   # Windows 1-click launcher
+├── run.ps1                   # PowerShell launcher
+├── stop.bat                  # Windows stop script
+├── stop.ps1                  # PowerShell stop script
+└── README.md                 # Documentation
 ```
 
 ---
