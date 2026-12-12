@@ -82,11 +82,10 @@ impl VoiceManager {
             // Bot was disconnected externally
             let handle = self.sessions.write().ok().and_then(|mut m| m.remove(&guild_id));
             if let Some(h) = handle {
-                if let Ok(mut tx) = h.stop_tx.lock() {
-                    if let Some(stop) = tx.take() {
+                if let Ok(mut tx) = h.stop_tx.lock()
+                    && let Some(stop) = tx.take() {
                         let _ = stop.send(());
                     }
-                }
                 info!("Voice session cleaned up after external disconnect in guild {guild_id}");
             }
             return;
@@ -98,11 +97,10 @@ impl VoiceManager {
                 notify: None,
             });
             entry.session_id = Some(session_id);
-            if let (Some(sid), Some(srv)) = (entry.session_id.clone(), entry.server.clone()) {
-                if let Some(tx) = entry.notify.take() {
+            if let (Some(sid), Some(srv)) = (entry.session_id.clone(), entry.server.clone())
+                && let Some(tx) = entry.notify.take() {
                     let _ = tx.send((sid, srv));
                 }
-            }
         }
     }
 
@@ -115,11 +113,10 @@ impl VoiceManager {
                 notify: None,
             });
             entry.server = Some(VoiceServerInfo { token, endpoint: ep });
-            if let (Some(sid), Some(srv)) = (entry.session_id.clone(), entry.server.clone()) {
-                if let Some(tx) = entry.notify.take() {
+            if let (Some(sid), Some(srv)) = (entry.session_id.clone(), entry.server.clone())
+                && let Some(tx) = entry.notify.take() {
                     let _ = tx.send((sid, srv));
                 }
-            }
         }
     }
 
@@ -230,21 +227,19 @@ impl VoiceManager {
     }
 
     fn cleanup_after_exit(&self, guild_id: u64, session_id: &str) {
-        if let Ok(mut map) = self.sessions.write() {
-            if map.get(&guild_id).map(|h| h.session_id.as_str()) == Some(session_id) {
+        if let Ok(mut map) = self.sessions.write()
+            && map.get(&guild_id).map(|h| h.session_id.as_str()) == Some(session_id) {
                 map.remove(&guild_id);
             }
-        }
     }
 
     pub async fn leave_guild(&self, guild_id: u64, reason: &str) -> bool {
         let handle = self.sessions.write().ok().and_then(|mut m| m.remove(&guild_id));
         if let Some(h) = handle {
-            if let Ok(mut tx) = h.stop_tx.lock() {
-                if let Some(stop) = tx.take() {
+            if let Ok(mut tx) = h.stop_tx.lock()
+                && let Some(stop) = tx.take() {
                     let _ = stop.send(());
                 }
-            }
             h.shard.websocket_message(WsMsg::Text(
                 json!({
                     "op": 4,
@@ -380,7 +375,7 @@ async fn run_voice_bridge(
         }
     });
     vws_tx
-        .send(WsMsg::Text(identify.to_string().into()))
+        .send(WsMsg::Text(identify.to_string()))
         .await
         .map_err(|e| format!("Voice identify send failed: {e}"))?;
 
@@ -396,8 +391,8 @@ async fn run_voice_bridge(
             .map_err(|_| "Voice READY timeout".to_string())?
             .ok_or_else(|| "Voice WS closed before READY".to_string())?
             .map_err(|e| format!("Voice WS read error: {e}"))?;
-        if let WsMsg::Text(txt) = msg {
-            if let Ok(val) = serde_json::from_str::<Value>(&txt) {
+        if let WsMsg::Text(txt) = msg
+            && let Ok(val) = serde_json::from_str::<Value>(&txt) {
                 let op = val["op"].as_u64().unwrap_or(0);
                 if op == 8 {
                     heartbeat_ms = val["d"]["heartbeat_interval"].as_u64().unwrap_or(15000);
@@ -407,7 +402,6 @@ async fn run_voice_bridge(
                     udp_port = val["d"]["port"].as_u64().unwrap_or(0) as u16;
                 }
             }
-        }
     }
 
     // 2. UDP IP Discovery
@@ -447,7 +441,7 @@ async fn run_voice_bridge(
         }
     });
     vws_tx
-        .send(WsMsg::Text(select_proto.to_string().into()))
+        .send(WsMsg::Text(select_proto.to_string()))
         .await
         .map_err(|e| format!("Select protocol failed: {e}"))?;
 
@@ -462,9 +456,9 @@ async fn run_voice_bridge(
             .map_err(|_| "SESSION DESCRIPTION timeout".to_string())?
             .ok_or_else(|| "Voice WS closed before SESSION DESCRIPTION".to_string())?
             .map_err(|e| format!("Voice WS error: {e}"))?;
-        if let WsMsg::Text(txt) = msg {
-            if let Ok(val) = serde_json::from_str::<Value>(&txt) {
-                if val["op"].as_u64() == Some(4) {
+        if let WsMsg::Text(txt) = msg
+            && let Ok(val) = serde_json::from_str::<Value>(&txt)
+                && val["op"].as_u64() == Some(4) {
                     if let Some(arr) = val["d"]["secret_key"].as_array() {
                         for (i, b) in arr.iter().take(32).enumerate() {
                             secret_key[i] = b.as_u64().unwrap_or(0) as u8;
@@ -473,8 +467,6 @@ async fn run_voice_bridge(
                     }
                     dave_proto = val["d"]["dave_protocol_version"].as_u64().unwrap_or(0) as u16;
                 }
-            }
-        }
     }
 
     info!("🎙️ Discord voice UDP connected (guild={guild_id}, ssrc={my_ssrc}, dave_proto={dave_proto})");
@@ -535,7 +527,7 @@ async fn run_voice_bridge(
         }
     });
     gws_tx
-        .send(WsMsg::Text(setup_msg.to_string().into()))
+        .send(WsMsg::Text(setup_msg.to_string()))
         .await
         .map_err(|e| format!("Gemini Live setup send failed: {e}"))?;
     info!("🤖 Gemini Live WebSocket connected ({model_path}, voice={voice_name})");
@@ -574,15 +566,12 @@ async fn run_voice_bridge(
             };
             let mut payload = opus_buf[..encoded_len].to_vec();
 
-            if let Ok(mut ds_guard) = dave_send.lock() {
-                if let Some(ds) = ds_guard.as_mut() {
-                    if ds.is_ready() {
-                        if let Ok(enc) = ds.encrypt_opus(&payload) {
+            if let Ok(mut ds_guard) = dave_send.lock()
+                && let Some(ds) = ds_guard.as_mut()
+                    && ds.is_ready()
+                        && let Ok(enc) = ds.encrypt_opus(&payload) {
                             payload = enc.into_owned();
                         }
-                    }
-                }
-            }
 
             let mut header = [0u8; 12];
             header[0] = 0x80;
@@ -652,17 +641,13 @@ async fn run_voice_bridge(
                 }
             }
 
-            if let Ok(mut ds_guard) = dave_recv.lock() {
-                if let Some(ds) = ds_guard.as_mut() {
-                    if ds.is_ready() {
-                        if let Some(uid) = ssrc_map_recv.read().ok().and_then(|m| m.get(&ssrc).copied()) {
-                            if let Ok(dec) = ds.decrypt(uid, MediaType::AUDIO, &plain) {
+            if let Ok(mut ds_guard) = dave_recv.lock()
+                && let Some(ds) = ds_guard.as_mut()
+                    && ds.is_ready()
+                        && let Some(uid) = ssrc_map_recv.read().ok().and_then(|m| m.get(&ssrc).copied())
+                            && let Ok(dec) = ds.decrypt(uid, MediaType::AUDIO, &plain) {
                                 plain = dec;
                             }
-                        }
-                    }
-                }
-            }
 
             let dec = decoders
                 .entry(ssrc)
@@ -687,7 +672,7 @@ async fn run_voice_bridge(
 
     // Announce speaking state
     let _ = vws_tx
-        .send(WsMsg::Text(json!({"op": 5, "d": {"speaking": 1, "delay": 0, "ssrc": my_ssrc}}).to_string().into()))
+        .send(WsMsg::Text(json!({"op": 5, "d": {"speaking": 1, "delay": 0, "ssrc": my_ssrc}}).to_string()))
         .await;
 
     loop {
@@ -698,7 +683,7 @@ async fn run_voice_bridge(
             }
             _ = hb_interval.tick() => {
                 let nonce = chrono::Utc::now().timestamp_millis();
-                let _ = vws_tx.send(WsMsg::Text(json!({"op": 3, "d": nonce}).to_string().into())).await;
+                let _ = vws_tx.send(WsMsg::Text(json!({"op": 3, "d": nonce}).to_string())).await;
             }
             Some(text_prompt) = text_rx.recv() => {
                 let msg = json!({
@@ -707,7 +692,7 @@ async fn run_voice_bridge(
                         "turnComplete": true
                     }
                 });
-                let _ = gws_tx.send(WsMsg::Text(msg.to_string().into())).await;
+                let _ = gws_tx.send(WsMsg::Text(msg.to_string())).await;
             }
             Some(pcm_chunk) = upstream_pcm_rx.recv() => {
                 let msg = json!({
@@ -718,7 +703,7 @@ async fn run_voice_bridge(
                         }]
                     }
                 });
-                let _ = gws_tx.send(WsMsg::Text(msg.to_string().into())).await;
+                let _ = gws_tx.send(WsMsg::Text(msg.to_string())).await;
             }
             Some(Ok(vmsg)) = vws_rx.next() => {
                 match vmsg {
@@ -726,23 +711,19 @@ async fn run_voice_bridge(
                         if let Ok(val) = serde_json::from_str::<Value>(&txt) {
                             let op = val["op"].as_u64().unwrap_or(0);
                             if op == 5 {
-                                if let (Some(ssrc), Some(uid_s)) = (val["d"]["ssrc"].as_u64(), val["d"]["user_id"].as_str()) {
-                                    if let Ok(uid) = uid_s.parse::<u64>() {
-                                        if let Ok(mut map) = ssrc_to_user.write() {
+                                if let (Some(ssrc), Some(uid_s)) = (val["d"]["ssrc"].as_u64(), val["d"]["user_id"].as_str())
+                                    && let Ok(uid) = uid_s.parse::<u64>()
+                                        && let Ok(mut map) = ssrc_to_user.write() {
                                             map.insert(ssrc as u32, uid);
                                         }
-                                    }
-                                }
                             } else if op == 21 || op == 22 {
                                 let tid = val["d"]["transition_id"].as_u64().unwrap_or(0) as u16;
                                 if op == 22 {
-                                    if let Ok(g) = dave_session.lock() {
-                                        if let Some(ds) = g.as_ref() {
-                                            if let Ok(mut f) = dave_ready_flag.write() {
+                                    if let Ok(g) = dave_session.lock()
+                                        && let Some(ds) = g.as_ref()
+                                            && let Ok(mut f) = dave_ready_flag.write() {
                                                 *f = ds.is_ready();
                                             }
-                                        }
-                                    }
                                 } else {
                                     let _ = vws_tx.send(WsMsg::Text(json!({"op": 23, "d": {"transition_id": tid}}).to_string())).await;
                                 }
@@ -755,8 +736,8 @@ async fn run_voice_bridge(
                             let payload = &bin[3..];
                             let mut out_bin: Option<Vec<u8>> = None;
                             let mut ready_tid: Option<u16> = None;
-                            if let Ok(mut g) = dave_session.lock() {
-                                if let Some(ds) = g.as_mut() {
+                            if let Ok(mut g) = dave_session.lock()
+                                && let Some(ds) = g.as_mut() {
                                     match op {
                                         25 => { let _ = ds.set_external_sender(payload); }
                                         27 => {
@@ -782,7 +763,6 @@ async fn run_voice_bridge(
                                         _ => {}
                                     }
                                 }
-                            }
                             if let Some(pkt) = out_bin {
                                 let _ = vws_tx.send(WsMsg::Binary(pkt)).await;
                             }
@@ -802,9 +782,9 @@ async fn run_voice_bridge(
                     WsMsg::Close(_) => break,
                     _ => None,
                 };
-                if let Some(txt) = raw_text {
-                    if let Ok(val) = serde_json::from_str::<Value>(&txt) {
-                        if let Some(sc) = val.get("serverContent") {
+                if let Some(txt) = raw_text
+                    && let Ok(val) = serde_json::from_str::<Value>(&txt)
+                        && let Some(sc) = val.get("serverContent") {
                             if sc["interrupted"].as_bool().unwrap_or(false) {
                                 if let Ok(mut q) = playback_queue.lock() { q.clear(); }
                                 pcm_remainder.clear();
@@ -812,8 +792,8 @@ async fn run_voice_bridge(
                             }
                             if let Some(parts) = sc["modelTurn"]["parts"].as_array() {
                                 for p in parts {
-                                    if let Some(b64) = p["inlineData"]["data"].as_str() {
-                                        if let Ok(pcm_24k) = B64.decode(b64) {
+                                    if let Some(b64) = p["inlineData"]["data"].as_str()
+                                        && let Ok(pcm_24k) = B64.decode(b64) {
                                             let stereo = upsample_24k_mono_to_48k_stereo(&pcm_24k, &mut prev_sample);
                                             pcm_remainder.extend_from_slice(&stereo);
                                             let frame_samples = DISCORD_FRAME_SAMPLES * DISCORD_CHANNELS;
@@ -824,7 +804,6 @@ async fn run_voice_bridge(
                                                 }
                                             }
                                         }
-                                    }
                                 }
                             }
                             if sc["turnComplete"].as_bool().unwrap_or(false) {
@@ -839,8 +818,6 @@ async fn run_voice_bridge(
                                 debug!("Gemini Live turn completed in guild {guild_id}");
                             }
                         }
-                    }
-                }
             }
         }
     }

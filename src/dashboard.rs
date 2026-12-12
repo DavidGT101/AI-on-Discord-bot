@@ -82,11 +82,10 @@ async fn ws_session(mut socket: WebSocket, state: Arc<AppState>) {
     init_payload["events"] = json!(state.events.read().map(|e| e.iter().cloned().collect::<Vec<_>>()).unwrap_or_default());
     init_payload["metrics"] = state.metrics.read().map(|m| m.snapshot()).unwrap_or_else(|_| json!({}));
 
-    if let Ok(txt) = serde_json::to_string(&init_payload) {
-        if socket.send(Message::Text(txt.into())).await.is_err() {
+    if let Ok(txt) = serde_json::to_string(&init_payload)
+        && socket.send(Message::Text(txt.into())).await.is_err() {
             return;
         }
-    }
 
     loop {
         tokio::select! {

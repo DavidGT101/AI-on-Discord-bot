@@ -141,14 +141,13 @@ impl MemoryManager {
             return env_key.trim().to_string();
         }
         let key_path = Path::new(".memory_key");
-        if key_path.exists() {
-            if let Ok(raw) = fs::read_to_string(key_path) {
+        if key_path.exists()
+            && let Ok(raw) = fs::read_to_string(key_path) {
                 let trimmed = raw.trim();
                 if Fernet::new(trimmed).is_some() {
                     return trimmed.to_string();
                 }
             }
-        }
         let generated = Fernet::generate_key();
         let _ = fs::write(key_path, &generated);
         generated
@@ -156,11 +155,10 @@ impl MemoryManager {
 
     fn open_conn(&self) -> Result<Connection, String> {
         let path = self.db_path.lock().map_err(|_| "DB path lock poisoned")?.clone();
-        if let Some(parent) = Path::new(&path).parent() {
-            if !parent.as_os_str().is_empty() {
+        if let Some(parent) = Path::new(&path).parent()
+            && !parent.as_os_str().is_empty() {
                 let _ = fs::create_dir_all(parent);
             }
-        }
         let conn = Connection::open(&path).map_err(|e| format!("SQLite open failed: {e}"))?;
         let _ = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
         Ok(conn)
@@ -321,11 +319,10 @@ impl MemoryManager {
             .as_ref()
             .map(|p| p.nickname.clone())
             .unwrap_or_default();
-        if let Some(n) = nickname {
-            if !n.trim().is_empty() {
+        if let Some(n) = nickname
+            && !n.trim().is_empty() {
                 final_nick = n.trim().to_string();
             }
-        }
         if final_nick.is_empty() {
             final_nick = format!("User_{user_id}");
         }
@@ -495,13 +492,12 @@ impl MemoryManager {
             memories_count = conn
                 .query_row("SELECT COUNT(*) FROM user_memories", [], |r| r.get::<_, i64>(0))
                 .unwrap_or(0) as usize;
-            if let Ok(mut stmt) = conn.prepare("SELECT encrypted_facts FROM user_profiles") {
-                if let Ok(rows) = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)) {
+            if let Ok(mut stmt) = conn.prepare("SELECT encrypted_facts FROM user_profiles")
+                && let Ok(rows) = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)) {
                     for blob in rows.flatten() {
                         total_facts += self.decrypt_facts(&blob).len();
                     }
                 }
-            }
         }
 
         MemoryStats {

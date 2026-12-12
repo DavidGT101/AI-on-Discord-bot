@@ -109,14 +109,13 @@ async fn download_image_attachments(state: &AppState, msg: &Message) -> Vec<Imag
         if !is_img || att.size > 15 * 1024 * 1024 {
             continue;
         }
-        if let Ok(resp) = state.llm.http.get(&att.url).send().await {
-            if let Ok(bytes) = resp.bytes().await {
+        if let Ok(resp) = state.llm.http.get(&att.url).send().await
+            && let Ok(bytes) = resp.bytes().await {
                 match normalize_image_bytes(bytes.to_vec(), ct, &att.filename) {
                     Ok(img) => images.push(img),
                     Err(e) => warn!("Image normalization skipped for {}: {e}", att.filename),
                 }
             }
-        }
     }
     images
 }
@@ -161,11 +160,10 @@ async fn execute_llm_request(
         None
     };
 
-    if cfg.enable_memory {
-        if let Some(mem_block) = state.memory.build_memory_context_block(&uid_str, user_name) {
+    if cfg.enable_memory
+        && let Some(mem_block) = state.memory.build_memory_context_block(&uid_str, user_name) {
             sys_blocks.push(mem_block);
         }
-    }
     if let Some(time_block) = build_time_context_block(prompt, profile.as_ref()) {
         sys_blocks.push(time_block);
     }
@@ -470,23 +468,18 @@ impl EventHandler for BotHandler {
                     .to_string();
 
                 let mut images = Vec::new();
-                if let Some(att_opt) = cmd.data.options.iter().find(|o| o.name == "image") {
-                    if let Some(att_id) = att_opt.value.as_attachment_id() {
-                        if let Some(att) = cmd.data.resolved.attachments.get(&att_id) {
-                            if let Ok(resp) = self.state.llm.http.get(&att.url).send().await {
-                                if let Ok(bytes) = resp.bytes().await {
-                                    if let Ok(img) = normalize_image_bytes(
+                if let Some(att_opt) = cmd.data.options.iter().find(|o| o.name == "image")
+                    && let Some(att_id) = att_opt.value.as_attachment_id()
+                        && let Some(att) = cmd.data.resolved.attachments.get(&att_id)
+                            && let Ok(resp) = self.state.llm.http.get(&att.url).send().await
+                                && let Ok(bytes) = resp.bytes().await
+                                    && let Ok(img) = normalize_image_bytes(
                                         bytes.to_vec(),
                                         att.content_type.as_deref().unwrap_or(""),
                                         &att.filename,
                                     ) {
                                         images.push(img);
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
 
                 match execute_llm_request(
                     &self.state,

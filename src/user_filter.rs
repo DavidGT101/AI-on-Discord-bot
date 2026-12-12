@@ -138,13 +138,12 @@ impl UserFilterManager {
         if clean.is_empty() {
             return false;
         }
-        if let Ok(mut guard) = self.blocked.write() {
-            if let Some(removed) = guard.remove(&clean) {
+        if let Ok(mut guard) = self.blocked.write()
+            && let Some(removed) = guard.remove(&clean) {
                 self.save_map(&guard);
                 info!("✅ Removed Discord user {} ('{}') from request filter.", clean, removed.label);
                 return true;
             }
-        }
         false
     }
 

@@ -97,17 +97,15 @@ pub fn resolve_timezone_from_text(location_text: &str) -> Option<(Tz, String)> {
     }
     let lower = clean.to_ascii_lowercase();
     let map = location_tz_map();
-    if let Some(&(iana, label)) = map.get(lower.as_str()) {
-        if let Ok(tz) = iana.parse::<Tz>() {
+    if let Some(&(iana, label)) = map.get(lower.as_str())
+        && let Ok(tz) = iana.parse::<Tz>() {
             return Some((tz, label.to_string()));
         }
-    }
     for (&key, &(iana, label)) in map {
-        if key.len() >= 3 && lower.contains(key) {
-            if let Ok(tz) = iana.parse::<Tz>() {
+        if key.len() >= 3 && lower.contains(key)
+            && let Ok(tz) = iana.parse::<Tz>() {
                 return Some((tz, label.to_string()));
             }
-        }
     }
     None
 }
@@ -121,14 +119,12 @@ pub fn find_prompt_locations(prompt: &str) -> Vec<(Tz, String)> {
             continue;
         }
         let pat = format!(r"(?i)\b{}\b", regex::escape(key));
-        if let Ok(re) = Regex::new(&pat) {
-            if re.is_match(&lower) && !seen.contains(&iana) {
-                if let Ok(tz) = iana.parse::<Tz>() {
+        if let Ok(re) = Regex::new(&pat)
+            && re.is_match(&lower) && !seen.contains(&iana)
+                && let Ok(tz) = iana.parse::<Tz>() {
                     seen.push(iana);
                     found.push((tz, label.to_string()));
                 }
-            }
-        }
     }
     found
 }
@@ -136,11 +132,10 @@ pub fn find_prompt_locations(prompt: &str) -> Vec<(Tz, String)> {
 pub fn extract_user_location_from_profile(profile: Option<&UserProfile>) -> Option<String> {
     let p = profile?;
     for key in ["location", "city", "country", "timezone", "time_zone", "lives_in"] {
-        if let Some(val) = p.attributes.get(key) {
-            if !val.trim().is_empty() {
+        if let Some(val) = p.attributes.get(key)
+            && !val.trim().is_empty() {
                 return Some(val.trim().to_string());
             }
-        }
     }
     for fact in &p.facts {
         if resolve_timezone_from_text(fact).is_some() {
@@ -176,12 +171,11 @@ pub fn build_time_context_block(prompt: &str, profile: Option<&UserProfile>) -> 
         lines.push(format_tz_line(now_utc, tz, &label));
         added_any = true;
     }
-    if let Some(loc) = extract_user_location_from_profile(profile) {
-        if let Some((tz, label)) = resolve_timezone_from_text(&loc) {
+    if let Some(loc) = extract_user_location_from_profile(profile)
+        && let Some((tz, label)) = resolve_timezone_from_text(&loc) {
             lines.push(format_tz_line(now_utc, tz, &format!("User's location: {label}")));
             added_any = true;
         }
-    }
     if !added_any {
         let local = chrono::Local::now();
         lines.push(format!(

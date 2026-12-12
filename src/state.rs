@@ -159,14 +159,13 @@ impl AppState {
 
     pub fn get_channel_history(&self, channel_id: u64) -> Vec<ChatMessage> {
         let max_msgs = self.config_snapshot().max_history_turns * 2;
-        if let Ok(mut histories) = self.channel_histories.write() {
-            if let Some(q) = histories.get_mut(&channel_id) {
+        if let Ok(mut histories) = self.channel_histories.write()
+            && let Some(q) = histories.get_mut(&channel_id) {
                 while q.len() > max_msgs {
                     q.pop_front();
                 }
                 return q.iter().cloned().collect();
             }
-        }
         Vec::new()
     }
 

@@ -181,13 +181,12 @@ impl LlmManager {
             if content.is_empty() {
                 continue;
             }
-            if let Some(last) = out.last_mut() {
-                if last.role == role {
+            if let Some(last) = out.last_mut()
+                && last.role == role {
                     last.content.push_str("\n\n");
                     last.content.push_str(content);
                     continue;
                 }
-            }
             out.push(ChatMessage {
                 role: role.to_string(),
                 content: content.to_string(),
