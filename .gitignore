@@ -1,0 +1,41 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.secret
+secrets.*
+
+# Encrypted User Memory, Keys & Runtime User Data
+.memory_key
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+user_filters.json
+user_filters.json.tmp
+data/
+
+# Local scratch & personal debug scripts
+scratch/
+
+# Rust build artifacts
+target/
+
+# Virtual environment & Python cache
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# IDE / Editor settings
+.vscode/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
