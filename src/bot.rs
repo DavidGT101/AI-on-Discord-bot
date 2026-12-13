@@ -19,7 +19,7 @@ use crate::presence_utils::build_presence_context_block;
 use crate::search_tool::{format_search_context, is_search_query, search_web};
 use crate::state::AppState;
 use crate::time_utils::build_time_context_block;
-use crate::voice::SUPPORTED_LIVE_VOICES;
+use crate::voice::{SUPPORTED_LIVE_VOICES, VoiceJoinRequest};
 
 pub struct BotHandler {
     pub state: Arc<AppState>,
@@ -120,17 +120,30 @@ async fn download_image_attachments(state: &AppState, msg: &Message) -> Vec<Imag
     images
 }
 
-async fn execute_llm_request(
-    state: &Arc<AppState>,
-    ctx: &Context,
+struct LlmRequest<'a> {
     channel_id: u64,
     guild_id: Option<serenity::model::id::GuildId>,
     user_id: u64,
-    user_name: &str,
-    prompt: &str,
+    user_name: &'a str,
+    prompt: &'a str,
     images: Vec<ImagePayload>,
     force_search: bool,
+}
+
+async fn execute_llm_request(
+    state: &Arc<AppState>,
+    ctx: &Context,
+    req: LlmRequest<'_>,
 ) -> Result<(LlmResponse, String), String> {
+    let LlmRequest {
+        channel_id,
+        guild_id,
+        user_id,
+        user_name,
+        prompt,
+        images,
+        force_search,
+    } = req;
     let start = Instant::now();
     let req_id = Uuid::new_v4().simple().to_string()[..8].to_string();
     let cfg = state.config_snapshot();
@@ -419,13 +432,15 @@ impl EventHandler for BotHandler {
         match execute_llm_request(
             &self.state,
             &ctx,
-            msg.channel_id.get(),
-            msg.guild_id,
-            msg.author.id.get(),
-            display_name,
-            &effective_prompt,
-            images,
-            false,
+            LlmRequest {
+                channel_id: msg.channel_id.get(),
+                guild_id: msg.guild_id,
+                user_id: msg.author.id.get(),
+                user_name: display_name,
+                prompt: &effective_prompt,
+                images,
+                force_search: false,
+            },
         )
         .await
         {
@@ -484,13 +499,15 @@ impl EventHandler for BotHandler {
                 match execute_llm_request(
                     &self.state,
                     &ctx,
-                    cmd.channel_id.get(),
-                    cmd.guild_id,
-                    cmd.user.id.get(),
-                    &user_name,
-                    &prompt,
-                    images,
-                    force_search,
+                    LlmRequest {
+                        channel_id: cmd.channel_id.get(),
+                        guild_id: cmd.guild_id,
+                        user_id: cmd.user.id.get(),
+                        user_name: &user_name,
+                        prompt: &prompt,
+                        images,
+                        force_search,
+                    },
                 )
                 .await
                 {
@@ -644,15 +661,17 @@ impl EventHandler for BotHandler {
                     .voice
                     .join_channel(
                         &cfg,
-                        ctx.shard.clone(),
-                        bot_id,
-                        gid,
-                        guild_name,
-                        cid,
-                        ch_name.clone(),
-                        voice_name.clone(),
-                        instructions,
-                        deafen,
+                        VoiceJoinRequest {
+                            shard: ctx.shard.clone(),
+                            bot_user_id: bot_id,
+                            guild_id: gid,
+                            guild_name,
+                            channel_id: cid,
+                            channel_name: ch_name.clone(),
+                            voice_name: voice_name.clone(),
+                            instructions,
+                            self_deaf: deafen,
+                        },
                     )
                     .await
                 {

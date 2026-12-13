@@ -61,6 +61,18 @@ pub struct VoiceSessionHandle {
     pub shard: ShardMessenger,
 }
 
+pub struct VoiceJoinRequest {
+    pub shard: ShardMessenger,
+    pub bot_user_id: u64,
+    pub guild_id: GuildId,
+    pub guild_name: String,
+    pub channel_id: ChannelId,
+    pub channel_name: String,
+    pub voice_name: String,
+    pub instructions: Option<String>,
+    pub self_deaf: bool,
+}
+
 pub struct VoiceManager {
     sessions: RwLock<HashMap<u64, Arc<VoiceSessionHandle>>>,
     pending: Mutex<HashMap<u64, PendingHandshake>>,
@@ -123,16 +135,19 @@ impl VoiceManager {
     pub async fn join_channel(
         self: &Arc<Self>,
         cfg: &AppConfig,
-        shard: ShardMessenger,
-        bot_user_id: u64,
-        guild_id: GuildId,
-        guild_name: String,
-        channel_id: ChannelId,
-        channel_name: String,
-        voice_name: String,
-        instructions: Option<String>,
-        self_deaf: bool,
+        req: VoiceJoinRequest,
     ) -> Result<Arc<VoiceSessionHandle>, String> {
+        let VoiceJoinRequest {
+            shard,
+            bot_user_id,
+            guild_id,
+            guild_name,
+            channel_id,
+            channel_name,
+            voice_name,
+            instructions,
+            self_deaf,
+        } = req;
         if !cfg.gemini_configured() {
             return Err("GEMINI_API_KEY is not configured in .env".to_string());
         }
@@ -756,7 +771,7 @@ async fn run_voice_bridge(
                                         }
                                         30 if payload.len() >= 2 => {
                                             let tid = u16::from_be_bytes([payload[0], payload[1]]);
-                                            let _ = ds.process_welcome(&payload[2..]);
+                                            let _ = ds.process_welcome(&payload[2..], None);
                                             if let Ok(mut f) = dave_ready_flag.write() { *f = ds.is_ready(); }
                                             if tid > 0 { ready_tid = Some(tid); }
                                         }
