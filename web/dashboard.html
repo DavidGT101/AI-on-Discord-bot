@@ -1583,7 +1583,7 @@
         </div>
         <div class="brand-meta">
           <h1>GeminiOnDiscord</h1>
-          <span>Bot Control Console</span>
+          <span>Rust Native Console</span>
         </div>
       </div>
 
@@ -1724,7 +1724,7 @@
             <div class="kpi-tile">
               <div class="kpi-lbl"><span>Tools</span></div>
               <div class="kpi-val" id="statToolCalls" style="color: var(--accent-sky);">0</div>
-              <div class="kpi-foot">Search, NTP, Presence</div>
+              <div class="kpi-foot">Search, Time, Presence</div>
             </div>
             <div class="kpi-tile">
               <div class="kpi-lbl"><span>DB Reads</span></div>
@@ -1847,10 +1847,10 @@
                 <button class="mode-btn" id="btnGeminiFlash" onclick="switchGeminiMode('flash')">4 Hydrogen</button>
                 <button class="mode-btn" id="btnGeminiFlashLite" onclick="switchGeminiMode('flash_lite')">3.5 Lite</button>
               </div>
-              <div class="gemini-toggle-row" title="Toggle extended thinking budget on or off">
+              <div class="gemini-toggle-row" title="Toggle Gemini thinkingLevel (HIGH vs MINIMAL/LOW)">
                 <div class="gemini-toggle-meta">
                   <span class="gemini-toggle-title">Thinking</span>
-                  <span class="gemini-toggle-sub" id="geminiThinkingSub">On (1024 token budget)</span>
+                  <span class="gemini-toggle-sub" id="geminiThinkingSub">On (thinkingLevel: HIGH)</span>
                 </div>
                 <label class="toggle-switch" for="geminiThinkingToggle">
                   <input type="checkbox" id="geminiThinkingToggle" checked onchange="toggleGeminiThinking(this.checked)" />
@@ -1948,7 +1948,7 @@
               </div>
             </div>
             <div class="card-sub">
-              Real-time two-way audio bridge using PyNaCl, DAVE E2EE, and Opus PCM resampling. Use <span class="mono">/join</span>, <span class="mono">/say</span>, or <span class="mono">/leave</span> in Discord, or inject prompts / disconnect directly below.
+              Real-time two-way audio bridge in pure Rust using XChaCha20-Poly1305, DAVE E2EE (<span class="mono">davey</span>), and Opus (<span class="mono">rusty-opus</span>) PCM resampling. Use <span class="mono">/join</span>, <span class="mono">/say</span>, or <span class="mono">/leave</span> in Discord, or inject prompts / disconnect directly below.
             </div>
             <div class="lm-input-row" style="margin-top: 6px; max-width: 460px;">
               <input
@@ -2001,7 +2001,7 @@
               <div class="db-stat-tile">
                 <div class="lbl">File Size &amp; Cipher</div>
                 <div class="val" style="font-size: 0.82rem;">
-                  <span id="textActiveDbSize">0 KB</span> &middot; AES-128-CBC (Fernet)
+                  <span id="textActiveDbSize">0 KB</span> &middot; AES-128-CBC + HMAC-SHA256 (Fernet)
                 </div>
                 <div class="form-hint mono" id="textActiveDbPath" style="margin-top: 4px; word-break: break-all;">...</div>
               </div>
@@ -2103,7 +2103,7 @@
               </div>
 
               <div class="notice-box" style="background: rgba(244, 63, 94, 0.07); border-color: rgba(244, 63, 94, 0.25);">
-                Blocked user IDs are silently ignored across mentions, replies, slash commands, and voice audio without calling any LLM or consuming tokens.
+                Blocked user IDs are silently ignored across mentions, replies, and slash commands without calling any LLM or consuming tokens.
               </div>
 
               <div class="form-group">
@@ -2169,7 +2169,7 @@
     <div class="restart-card" id="restartConfirmCard" onclick="event.stopPropagation()">
       <h3 style="font-size: 1rem; font-weight: 600;">Restart Discord Bot?</h3>
       <p class="card-sub">
-        This spawns a fresh Python process and reloads code edits and <span class="mono">.env</span> settings. Both Discord and this console will reconnect automatically.
+        This exits the Rust bot process so your supervisor or Docker restarts it and reloads <span class="mono">.env</span> settings. Both Discord and this console will reconnect automatically.
       </p>
       <div style="display: flex; gap: 10px; margin-top: 6px; width: 100%; justify-content: center;">
         <button class="btn-ghost" onclick="closeRestartModal()">Cancel</button>
@@ -2476,7 +2476,7 @@
       document.getElementById('statToolCalls').textContent = m.tool_calls ?? 0;
       document.getElementById('statDBReads').textContent = m.db_reads ?? 0;
       document.getElementById('statDBWrites').textContent = m.db_writes ?? 0;
-      document.getElementById('statFallback').textContent = m.gemini_fallback ?? 0;
+      document.getElementById('statFallback').textContent = m.gemini_fallback ?? m.fallbacks ?? 0;
 
       const errEl = document.getElementById('statErrors');
       if (errEl) {
@@ -2549,10 +2549,10 @@
     }
 
     function renderModelBreakdown(m) {
-      const lm = m.lm_studio_success || 0;
-      const lite = m.gemini_flash_lite_calls || 0;
-      const flash = m.gemini_flash_calls || 0;
-      const upg = m.gemini_upgrades || 0;
+      const lm = m.lm_studio_success ?? m.lm_studio_requests ?? 0;
+      const lite = m.gemini_flash_lite_calls ?? 0;
+      const flash = m.gemini_flash_calls ?? 0;
+      const upg = m.gemini_upgrades ?? 0;
       const total = lm + lite + flash;
 
       document.getElementById('legendLmCount').textContent = lm;
@@ -2654,7 +2654,7 @@
       const sub = document.getElementById('geminiThinkingSub');
       const isOn = Boolean(enabled);
       if (toggle) toggle.checked = isOn;
-      if (sub) sub.textContent = isOn ? 'On (1024 token budget)' : 'Off (minimal / direct output)';
+      if (sub) sub.textContent = isOn ? 'On (thinkingLevel: HIGH)' : 'Off (MINIMAL / LOW)';
     }
 
     async function toggleGeminiThinking(enabled) {
@@ -2664,7 +2664,7 @@
         const res = await fetch('/api/gemini_thinking', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ enabled: isOn })
+          body: JSON.stringify({ thinking: isOn })
         });
         const data = await res.json();
         if (data.success) {
@@ -2821,7 +2821,7 @@
                 <div class="card-title">#${escapeHtml(s.channel_name)}</div>
               </div>
               <div style="display:flex; gap:6px; align-items:center;">
-                <span class="card-status-pill ${s.dave_ready ? 'pill-green' : 'pill-yellow'}">${s.dave_ready ? `DAVE v${s.dave_protocol_version} Ready` : 'DAVE Pending'}</span>
+                <span class="card-status-pill ${s.dave_ready ? 'pill-green' : 'pill-yellow'}">${s.dave_ready ? (s.dave_protocol_version ? `DAVE v${s.dave_protocol_version} Ready` : 'DAVE E2EE Ready') : 'DAVE Pending'}</span>
                 <button class="btn-danger" data-gid="${escapeHtml(s.guild_id)}" onclick="disconnectVoiceSession(this.dataset.gid)">Disconnect</button>
               </div>
             </div>
@@ -2829,8 +2829,8 @@
             <div style="display:flex; flex-wrap:wrap; gap:6px;">
               <span class="mini-stat">${escapeHtml(s.model)}</span>
               <span class="mini-stat">Voice: ${escapeHtml(s.voice_name)}</span>
-              <span class="mini-stat">${s.listening ? 'Two-Way Audio' : 'Speak-Only'}</span>
-              <span class="mini-stat">Uptime: ${formatDurationSec(s.uptime_seconds)}</span>
+              <span class="mini-stat">${s.listening === false ? 'Speak-Only' : 'Two-Way Audio'}</span>
+              <span class="mini-stat">Uptime: ${formatDurationSec(s.uptime_seconds ?? s.uptime_secs)}</span>
             </div>
 
             <div>
@@ -3215,7 +3215,7 @@
     }
 
     async function executeBotRestart() {
-      triggerRestartProgressUI('Spawning a fresh Python instance and reloading edits...');
+      triggerRestartProgressUI('Restarting the Rust bot process and reloading .env settings...');
       try { await fetch('/api/restart', { method: 'POST' }); } catch (err) {}
     }
 
@@ -3268,12 +3268,14 @@
       try {
         const res = await fetch('/api/memory/info');
         const data = await res.json();
-        if (data.stats) {
-          const s = data.stats;
-          document.getElementById('textActiveDbFile').textContent = s.db_file || 'user_memory.db';
-          document.getElementById('textActiveDbPath').textContent = s.db_path || '...';
+        const s = data.stats || data.memory;
+        if (s) {
+          const fullPath = s.db_path || data.db_path || 'user_memory.db';
+          const fileName = s.db_file || fullPath.split(/[\\/]/).pop() || 'user_memory.db';
+          document.getElementById('textActiveDbFile').textContent = fileName;
+          document.getElementById('textActiveDbPath').textContent = fullPath;
           document.getElementById('textActiveDbProfiles').textContent = s.profiles_count || 0;
-          document.getElementById('textActiveDbFacts').textContent = s.active_facts_count !== undefined ? s.active_facts_count : (s.memories_count || 0);
+          document.getElementById('textActiveDbFacts').textContent = s.active_facts_count ?? s.total_facts ?? s.memories_count ?? 0;
           document.getElementById('textActiveDbMemories').textContent = s.memories_count || 0;
           document.getElementById('textActiveDbSize').textContent = `${s.db_size_kb || 0} KB`;
           document.getElementById('navMemoryCount').textContent = s.profiles_count || 0;
@@ -3299,7 +3301,8 @@
         });
         const data = await res.json();
         if (data.success) {
-          showDbAlert('success', `Database switched to ${data.stats.db_file}`);
+          const switched = data.stats?.db_file || data.db_path || newPath;
+          showDbAlert('success', `Database switched to ${switched}`);
           input.value = '';
           refreshDatabaseInfo();
           loadMaskedUsersList();
@@ -3326,7 +3329,9 @@
           const opt = document.createElement('option');
           opt.value = u.user_id;
           const displayName = u.nickname || u.masked_nickname || 'Friend';
-          opt.textContent = `${displayName} (ID: ${u.user_id} | ${u.attributes_count} attrs | ${u.facts_count} facts)`;
+          const attrsCount = u.attributes_count ?? Object.keys(u.attributes || {}).length;
+          const factsCount = u.facts_count ?? u.fact_count ?? (u.facts || []).length;
+          opt.textContent = `${displayName} (ID: ${u.user_id} | ${attrsCount} attrs | ${factsCount} facts)`;
           opt.dataset.nick = displayName;
           dropdown.appendChild(opt);
         });
