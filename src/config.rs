@@ -90,7 +90,7 @@ fn env_f64(key: &str, default: f64) -> f64 {
 
 impl AppConfig {
     pub fn from_env() -> Self {
-        let _ = dotenvy::dotenv();
+        let _ = dotenvy::dotenv_override();
         Self {
             discord_token: env_str("DISCORD_TOKEN", ""),
             gemini_api_key: env_str("GEMINI_API_KEY", ""),

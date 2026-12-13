@@ -2168,12 +2168,13 @@
   <div class="restart-overlay" id="restartOverlay" onclick="handleRestartOverlayClick(event)">
     <div class="restart-card" id="restartConfirmCard" onclick="event.stopPropagation()">
       <h3 style="font-size: 1rem; font-weight: 600;">Restart Discord Bot?</h3>
-      <p class="card-sub">
-        This exits the Rust bot process so your supervisor or Docker restarts it and reloads <span class="mono">.env</span> settings. Both Discord and this console will reconnect automatically.
+      <p class="card-sub" id="restartConfirmDesc">
+        Choose <strong>Refresh &amp; Restart</strong> to rebuild modified Rust source files (when running locally) and reload <span class="mono">.env</span> and dashboard files, or <strong>Restart Only</strong> for an immediate process restart.
       </p>
-      <div style="display: flex; gap: 10px; margin-top: 6px; width: 100%; justify-content: center;">
+      <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; width: 100%; justify-content: center;">
         <button class="btn-ghost" onclick="closeRestartModal()">Cancel</button>
-        <button class="btn-danger" id="btnConfirmRestart" onclick="executeBotRestart()">Restart Now</button>
+        <button class="btn-ghost" id="btnConfirmRestartOnly" onclick="executeBotRestart(false)">Restart Only</button>
+        <button class="btn-danger" id="btnConfirmRefreshRestart" onclick="executeBotRestart(true)">Refresh &amp; Restart</button>
       </div>
     </div>
 
@@ -2202,6 +2203,9 @@
     let lastVoiceData = { model: 'gemini-4-live', default_voice: 'Aoede', active_count: 0, sessions: [] };
     let isRestarting = false;
     let restartPollInterval = null;
+    let restartPollDelayTimer = null;
+    let currentBootId = null;
+    let canRebuildLocal = false;
 
     const VIEW_META = {
       overview: { title: 'Overview', sub: 'Engine controls, latency trends, and system status' },
@@ -2355,7 +2359,7 @@
         renderEvents();
         renderOverviewRecent();
       } else if (data.type === 'restarting') {
-        if (!isRestarting) triggerRestartProgressUI(data.message);
+        if (!isRestarting) triggerRestartProgressUI(data.message, Boolean(data.rebuilding));
       }
     }
 
@@ -2372,6 +2376,8 @@
     }
 
     function updateStatus(data) {
+      if (data.boot_id) currentBootId = data.boot_id;
+      if (typeof data.can_rebuild === 'boolean') canRebuildLocal = data.can_rebuild;
       if (data.uptime) uptimeDisplay.textContent = data.uptime;
 
       if (data.user_filters) {
@@ -3201,43 +3207,75 @@
       if (e.target.id === 'restartOverlay' && !isRestarting) closeRestartModal();
     }
 
-    function triggerRestartProgressUI(msg) {
+    function triggerRestartProgressUI(msg, rebuilding = false) {
       isRestarting = true;
       document.getElementById('restartConfirmCard').style.display = 'none';
       document.getElementById('restartProgressCard').style.display = 'flex';
       document.getElementById('restartOverlay').classList.add('active');
-      document.getElementById('restartProgressTitle').textContent = 'Restarting Bot Process...';
-      document.getElementById('restartProgressDesc').textContent = msg || 'Spawning fresh instance...';
-      document.getElementById('restartPollBadge').textContent = 'Initializing restart...';
+      document.getElementById('restartProgressTitle').textContent = rebuilding
+        ? 'Rebuilding & Restarting Bot...'
+        : 'Restarting Bot Process...';
+      document.getElementById('restartProgressDesc').textContent = msg || 'Restarting bot process...';
+      document.getElementById('restartPollBadge').textContent = rebuilding
+        ? 'Compiling updated files...'
+        : 'Initializing restart...';
       const btn = document.getElementById('btnRestartBot');
       if (btn) btn.disabled = true;
-      startRestartPolling();
+      startRestartPolling(currentBootId, rebuilding);
     }
 
-    async function executeBotRestart() {
-      triggerRestartProgressUI('Restarting the Rust bot process and reloading .env settings...');
-      try { await fetch('/api/restart', { method: 'POST' }); } catch (err) {}
+    async function executeBotRestart(refreshFiles = true) {
+      const previousBootId = currentBootId;
+      triggerRestartProgressUI(
+        refreshFiles
+          ? 'Checking for changed files and restarting the Rust bot process...'
+          : 'Restarting the Rust bot process and reloading .env settings...',
+        false
+      );
+      try {
+        const res = await fetch('/api/restart', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh: Boolean(refreshFiles) })
+        });
+        const data = await res.json();
+        if (data.message) {
+          document.getElementById('restartProgressDesc').textContent = data.message;
+        }
+        if (data.rebuilding) {
+          document.getElementById('restartProgressTitle').textContent = 'Rebuilding & Restarting Bot...';
+          document.getElementById('restartPollBadge').textContent = 'Compiling updated Rust files...';
+          startRestartPolling(previousBootId, true);
+        }
+      } catch (err) {}
     }
 
-    function startRestartPolling() {
+    function startRestartPolling(previousBootId, isRebuilding = false) {
+      if (restartPollDelayTimer) { clearTimeout(restartPollDelayTimer); restartPollDelayTimer = null; }
       if (restartPollInterval) { clearInterval(restartPollInterval); restartPollInterval = null; }
       let attempts = 0;
-      const maxAttempts = 35;
-      setTimeout(() => {
+      const maxAttempts = isRebuilding ? 180 : 35;
+      restartPollDelayTimer = setTimeout(() => {
+        restartPollDelayTimer = null;
         restartPollInterval = setInterval(async () => {
           attempts++;
-          document.getElementById('restartPollBadge').textContent = `Reconnecting (${attempts}/${maxAttempts})...`;
+          document.getElementById('restartPollBadge').textContent = isRebuilding
+            ? `Rebuilding / reconnecting (${attempts}/${maxAttempts}s)...`
+            : `Reconnecting (${attempts}/${maxAttempts})...`;
           try {
             const controller = new AbortController();
             const tid = setTimeout(() => controller.abort(), 1200);
             const res = await fetch('/api/status', { cache: 'no-store', signal: controller.signal });
             clearTimeout(tid);
             if (res.ok) {
-              clearInterval(restartPollInterval);
-              document.getElementById('restartProgressTitle').textContent = 'Bot Restarted';
-              document.getElementById('restartProgressDesc').textContent = 'Server back online. Reloading console...';
-              document.getElementById('restartPollBadge').textContent = 'Online';
-              setTimeout(() => window.location.reload(), 800);
+              const status = await res.json();
+              if (!previousBootId || !status.boot_id || status.boot_id !== previousBootId) {
+                clearInterval(restartPollInterval);
+                document.getElementById('restartProgressTitle').textContent = 'Bot Restarted';
+                document.getElementById('restartProgressDesc').textContent = 'Updated process online. Refreshing console...';
+                document.getElementById('restartPollBadge').textContent = 'Online';
+                setTimeout(() => window.location.reload(), 600);
+              }
             }
           } catch (e) {}
           if (attempts >= maxAttempts) {

@@ -1,13 +1,14 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{Html, IntoResponse, Json};
 use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use crate::config::persist_env_var;
 use crate::state::AppState;
@@ -64,7 +65,12 @@ pub async fn start_dashboard_server(state: Arc<AppState>, host: &str, port: u16)
 
 async fn handle_index() -> impl IntoResponse {
     match tokio::fs::read_to_string("web/dashboard.html").await {
-        Ok(html) => (StatusCode::OK, Html(html)).into_response(),
+        Ok(html) => (
+            StatusCode::OK,
+            [(header::CACHE_CONTROL, "no-store, no-cache, must-revalidate")],
+            Html(html),
+        )
+            .into_response(),
         Err(_) => (StatusCode::NOT_FOUND, "Dashboard HTML not found at web/dashboard.html").into_response(),
     }
 }
@@ -185,13 +191,157 @@ async fn handle_clear_logs(State(state): State<Arc<AppState>>) -> Json<Value> {
     Json(json!({"success": true}))
 }
 
-async fn handle_restart(State(state): State<Arc<AppState>>) -> Json<Value> {
-    state.record_event("status", "Bot Restart Requested from Dashboard", json!({"action": "RESTART"}), "warning", None);
-    tokio::spawn(async {
+fn sources_newer_than_exe(exe_path: &Path) -> bool {
+    let Ok(exe_mtime) = std::fs::metadata(exe_path).and_then(|m| m.modified()) else {
+        return false;
+    };
+
+    for root_file in ["Cargo.toml", "Cargo.lock"] {
+        if let Ok(mtime) = std::fs::metadata(root_file).and_then(|m| m.modified())
+            && mtime > exe_mtime
+        {
+            return true;
+        }
+    }
+
+    let mut dirs = vec![PathBuf::from("src")];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if let Ok(mtime) = entry.metadata().and_then(|m| m.modified())
+                && mtime > exe_mtime
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn spawn_relaunch_helper(needs_rebuild: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
+    let cwd = std::env::current_dir().map_err(|e| format!("current_dir failed: {e}"))?;
+    let pid = std::process::id();
+    let is_release = exe
+        .components()
+        .any(|c| c.as_os_str().eq_ignore_ascii_case("release"));
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let ps_escape = |p: &Path| p.to_string_lossy().replace('\'', "''");
+        let cwd_s = ps_escape(&cwd);
+        let exe_s = ps_escape(&exe);
+        let build_cmd = if needs_rebuild {
+            let profile_arg = if is_release { " --release" } else { "" };
+            format!(
+                "$cargo = if (Get-Command cargo -ErrorAction SilentlyContinue) {{ 'cargo' }} else {{ Join-Path $env:USERPROFILE '.cargo\\bin\\cargo.exe' }}; & $cargo build{profile_arg}; "
+            )
+        } else {
+            String::new()
+        };
+        let script = format!(
+            "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Set-Location -LiteralPath '{cwd_s}'; {build_cmd}Start-Process -FilePath '{exe_s}' -WorkingDirectory '{cwd_s}'"
+        );
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed to spawn restart helper: {e}"))?;
+        Ok(())
+    }
+
+    #[cfg(not(windows))]
+    {
+        let script = r#"
+while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+cd "$2" || exit 1
+if [ "$4" = "1" ]; then
+  if [ "$5" = "1" ]; then cargo build --release; else cargo build; fi
+fi
+exec "$3"
+"#;
+        std::process::Command::new("sh")
+            .arg("-c")
+            .arg(script)
+            .arg("gemini-restart")
+            .arg(pid.to_string())
+            .arg(&cwd)
+            .arg(&exe)
+            .arg(if needs_rebuild { "1" } else { "0" })
+            .arg(if is_release { "1" } else { "0" })
+            .spawn()
+            .map_err(|e| format!("Failed to spawn restart helper: {e}"))?;
+        Ok(())
+    }
+}
+
+async fn handle_restart(
+    State(state): State<Arc<AppState>>,
+    body: Option<Json<Value>>,
+) -> Json<Value> {
+    let refresh_files = body
+        .as_ref()
+        .and_then(|b| b.get("refresh").or_else(|| b.get("rebuild")).and_then(|v| v.as_bool()))
+        .unwrap_or(false);
+    let in_docker = Path::new("/.dockerenv").exists();
+    let has_cargo = Path::new("Cargo.toml").exists() && !in_docker;
+    let needs_rebuild = if refresh_files && has_cargo {
+        std::env::current_exe()
+            .map(|exe| sources_newer_than_exe(&exe))
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    let msg = if needs_rebuild {
+        "Detected modified Rust source files — rebuilding and restarting bot..."
+    } else if refresh_files {
+        "Refreshing configuration/files and restarting bot process..."
+    } else {
+        "Restarting bot process..."
+    };
+
+    state.record_event(
+        "status",
+        if needs_rebuild {
+            "Bot Rebuild & Restart Requested from Dashboard"
+        } else {
+            "Bot Restart Requested from Dashboard"
+        },
+        json!({"action": "RESTART", "refresh": refresh_files, "rebuilding": needs_rebuild}),
+        "warning",
+        None,
+    );
+    state.broadcast_json(&json!({
+        "type": "restarting",
+        "rebuilding": needs_rebuild,
+        "message": msg,
+    }));
+
+    tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        if !in_docker
+            && let Err(e) = spawn_relaunch_helper(needs_rebuild)
+        {
+            warn!("Could not spawn native relaunch helper ({e}); exiting for supervisor restart.");
+        }
         std::process::exit(0);
     });
-    Json(json!({"success": true, "message": "Restarting process..."}))
+
+    Json(json!({
+        "success": true,
+        "rebuilding": needs_rebuild,
+        "in_docker": in_docker,
+        "message": msg,
+    }))
 }
 
 async fn handle_voice_status(State(state): State<Arc<AppState>>) -> Json<Value> {

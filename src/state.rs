@@ -77,6 +77,7 @@ pub struct AppState {
     pub channel_lru: RwLock<VecDeque<u64>>,
     pub ws_tx: broadcast::Sender<String>,
     pub start_time: Instant,
+    pub boot_id: String,
 }
 
 impl AppState {
@@ -99,6 +100,7 @@ impl AppState {
             channel_lru: RwLock::new(VecDeque::new()),
             ws_tx,
             start_time: Instant::now(),
+            boot_id: Uuid::new_v4().simple().to_string()[..8].to_string(),
         })
     }
 
@@ -250,6 +252,8 @@ impl AppState {
         };
 
         json!({
+            "boot_id": self.boot_id,
+            "can_rebuild": std::path::Path::new("Cargo.toml").exists() && !std::path::Path::new("/.dockerenv").exists(),
             "mode": self.llm.get_mode(),
             "uptime": self.uptime_str(),
             "lm_studio": {
