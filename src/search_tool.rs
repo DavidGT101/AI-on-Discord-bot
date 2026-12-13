@@ -1,4 +1,4 @@
-use regex::Regex;
+use regex::{Regex, RegexSet};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
@@ -12,40 +12,27 @@ pub struct SearchResult {
     pub body: String,
 }
 
-fn explicit_patterns() -> &'static [Regex] {
-    static PATS: OnceLock<Vec<Regex>> = OnceLock::new();
-    PATS.get_or_init(|| {
-        [
+fn search_query_patterns() -> &'static RegexSet {
+    static SET: OnceLock<RegexSet> = OnceLock::new();
+    SET.get_or_init(|| {
+        RegexSet::new([
+            // Explicit search intents
             r"(?i)\b(?:search|look\s*up|google|bing|find|check)\s+(?:online|the\s+web|the\s+internet|for|about)\b",
             r"(?i)\b(?:web\s*search|online\s*search|internet\s*search)\b",
             r#"(?i)\b(?:search|google|look\s*up)\s+["']?(?:what|who|where|when|why|how|the|latest|current)\b"#,
-        ]
-        .iter()
-        .map(|p| Regex::new(p).unwrap())
-        .collect()
-    })
-}
-
-fn realtime_patterns() -> &'static [Regex] {
-    static PATS: OnceLock<Vec<Regex>> = OnceLock::new();
-    PATS.get_or_init(|| {
-        [
+            // Real-time / fresh-data intents
             r"(?i)\b(?:latest|breaking|recent|current|today'?s?|this\s+week'?s?|this\s+month'?s?)\s+(?:news|update|updates|events?|scores?|results?|version|release)\b",
             r"(?i)\b(?:who\s+won|score\s+of|match\s+result|standings\s+for|winner\s+of)\b",
             r"(?i)\b(?:current\s+price\s+of|stock\s+price\s+of|crypto\s+price\s+of|weather\s+in|weather\s+for)\b",
             r"(?i)\b(?:who\s+is\s+the\s+current|what\s+is\s+the\s+current|what\s+is\s+the\s+latest)\b",
             r"(?i)\b(?:is\s+.*\s+(?:out\s+yet|released\s+yet|alive|canceled|delayed))\b",
-        ]
-        .iter()
-        .map(|p| Regex::new(p).unwrap())
-        .collect()
+        ])
+        .expect("valid search RegexSet")
     })
 }
 
 pub fn is_search_query(prompt: &str) -> bool {
-    let p = prompt.trim();
-    explicit_patterns().iter().any(|re| re.is_match(p))
-        || realtime_patterns().iter().any(|re| re.is_match(p))
+    search_query_patterns().is_match(prompt.trim())
 }
 
 pub fn clean_search_query(prompt: &str) -> String {
@@ -87,17 +74,50 @@ pub fn clean_search_query(prompt: &str) -> String {
 fn strip_html_tags(s: &str) -> String {
     static RE_TAG: OnceLock<Regex> = OnceLock::new();
     let re = RE_TAG.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
-    let text = re.replace_all(s, "");
-    text.replace("&amp;", "&")
-        .replace("&quot;", "\"")
-        .replace("&#x27;", "'")
-        .replace("&#39;", "'")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&nbsp;", " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let stripped = re.replace_all(s, "");
+    let mut decoded = String::with_capacity(stripped.len());
+    let mut rest = stripped.as_ref();
+    while let Some(amp) = rest.find('&') {
+        decoded.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        let matched = if let Some(after) = rest.strip_prefix("&amp;") {
+            decoded.push('&');
+            Some(after)
+        } else if let Some(after) = rest.strip_prefix("&quot;") {
+            decoded.push('"');
+            Some(after)
+        } else if let Some(after) = rest.strip_prefix("&#x27;").or_else(|| rest.strip_prefix("&#39;")) {
+            decoded.push('\'');
+            Some(after)
+        } else if let Some(after) = rest.strip_prefix("&lt;") {
+            decoded.push('<');
+            Some(after)
+        } else if let Some(after) = rest.strip_prefix("&gt;") {
+            decoded.push('>');
+            Some(after)
+        } else if let Some(after) = rest.strip_prefix("&nbsp;") {
+            decoded.push(' ');
+            Some(after)
+        } else {
+            None
+        };
+        if let Some(after) = matched {
+            rest = after;
+        } else {
+            decoded.push('&');
+            rest = &rest[1..];
+        }
+    }
+    decoded.push_str(rest);
+
+    let mut out = String::with_capacity(decoded.len());
+    for (i, word) in decoded.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
 }
 
 async fn ddg_html_search(client: &Client, query: &str, max_results: usize) -> Vec<SearchResult> {
@@ -125,6 +145,7 @@ async fn ddg_html_search(client: &Client, query: &str, max_results: usize) -> Ve
 
     let links: Vec<(String, String)> = re_link
         .captures_iter(&html)
+        .take(max_results)
         .map(|c| {
             let mut href = c[1].to_string();
             if let Some(pos) = href.find("uddg=") {
@@ -138,22 +159,17 @@ async fn ddg_html_search(client: &Client, query: &str, max_results: usize) -> Ve
         })
         .collect();
 
-    let snippets: Vec<String> = re_snip
-        .captures_iter(&html)
-        .map(|c| {
-            let raw = c.get(1).or_else(|| c.get(2)).map(|m| m.as_str()).unwrap_or("");
-            strip_html_tags(raw)
-        })
-        .collect();
+    let mut snippets = re_snip.captures_iter(&html).take(links.len()).map(|c| {
+        let raw = c.get(1).or_else(|| c.get(2)).map(|m| m.as_str()).unwrap_or("");
+        strip_html_tags(raw)
+    });
 
     links
         .into_iter()
-        .enumerate()
-        .take(max_results)
-        .map(|(i, (href, title))| SearchResult {
+        .map(|(href, title)| SearchResult {
             title: if title.is_empty() { "Untitled".to_string() } else { title },
             href,
-            body: snippets.get(i).cloned().unwrap_or_default(),
+            body: snippets.next().unwrap_or_default(),
         })
         .collect()
 }

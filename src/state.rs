@@ -121,6 +121,9 @@ impl AppState {
     }
 
     pub fn broadcast_json(&self, payload: &Value) {
+        if self.ws_tx.receiver_count() == 0 {
+            return;
+        }
         if let Ok(s) = serde_json::to_string(payload) {
             let _ = self.ws_tx.send(s);
         }
@@ -143,22 +146,33 @@ impl AppState {
             level: level.to_string(),
             request_id,
         };
+        let has_listeners = self.ws_tx.receiver_count() > 0;
+        let broadcast_evt = if has_listeners { Some(evt.clone()) } else { None };
         if let Ok(mut guard) = self.events.write() {
             if guard.len() >= MAX_LOG_EVENTS {
                 guard.pop_front();
             }
-            guard.push_back(evt.clone());
+            guard.push_back(evt);
         }
-        let metrics_snap = self.metrics.read().map(|m| m.snapshot()).unwrap_or_else(|_| json!({}));
-        self.broadcast_json(&json!({
-            "type": "event",
-            "event": evt,
-            "metrics": metrics_snap,
-        }));
+        if let Some(evt) = broadcast_evt {
+            let metrics_snap = self.metrics.read().map(|m| m.snapshot()).unwrap_or_else(|_| json!({}));
+            self.broadcast_json(&json!({
+                "type": "event",
+                "event": evt,
+                "metrics": metrics_snap,
+            }));
+        }
+    }
+
+    fn max_history_messages(&self) -> usize {
+        self.config
+            .read()
+            .map(|c| c.max_history_turns.saturating_mul(2))
+            .unwrap_or(20)
     }
 
     pub fn get_channel_history(&self, channel_id: u64) -> Vec<ChatMessage> {
-        let max_msgs = self.config_snapshot().max_history_turns * 2;
+        let max_msgs = self.max_history_messages();
         if let Ok(mut histories) = self.channel_histories.write()
             && let Some(q) = histories.get_mut(&channel_id) {
                 while q.len() > max_msgs {
@@ -170,7 +184,7 @@ impl AppState {
     }
 
     pub fn add_channel_message(&self, channel_id: u64, role: &str, content: String) {
-        let max_msgs = self.config_snapshot().max_history_turns * 2;
+        let max_msgs = self.max_history_messages();
         if let (Ok(mut histories), Ok(mut lru)) = (self.channel_histories.write(), self.channel_lru.write()) {
             if !histories.contains_key(&channel_id) {
                 while histories.len() >= MAX_HISTORY_CHANNELS {
@@ -203,11 +217,15 @@ impl AppState {
     }
 
     pub fn voice_snapshot(&self) -> Value {
-        let cfg = self.config_snapshot();
-        let sessions = self.voice.sessions_snapshot(&cfg.gemini_live_model);
+        let (live_model, live_voice) = self
+            .config
+            .read()
+            .map(|c| (c.gemini_live_model.clone(), c.gemini_live_voice.clone()))
+            .unwrap_or_else(|_| ("gemini-4-live".to_string(), "Aoede".to_string()));
+        let sessions = self.voice.sessions_snapshot(&live_model);
         json!({
-            "model": cfg.gemini_live_model,
-            "default_voice": cfg.gemini_live_voice,
+            "model": live_model,
+            "default_voice": live_voice,
             "active_count": sessions.len(),
             "sessions": sessions,
         })
@@ -215,8 +233,10 @@ impl AppState {
 
     pub async fn build_status_payload(&self, include_filter_users: bool) -> Value {
         let cfg = self.config_snapshot();
-        let (lm_ok, lm_info, lm_err) = self.llm.check_lm_studio_health(&cfg).await;
-        let (gem_ok, gem_info, gem_detail) = self.llm.check_gemini_health(&cfg).await;
+        let ((lm_ok, lm_info, lm_err), (gem_ok, gem_info, gem_detail)) = tokio::join!(
+            self.llm.check_lm_studio_health(&cfg),
+            self.llm.check_gemini_health(&cfg),
+        );
         let mut user_filters = json!({ "count": self.user_filters.get_count() });
         if include_filter_users {
             user_filters["users"] = json!(self.user_filters.get_all());
@@ -261,12 +281,18 @@ impl AppState {
     }
 
     pub async fn broadcast_health_check(&self) {
+        if self.ws_tx.receiver_count() == 0 {
+            return;
+        }
         let mut payload = self.build_status_payload(false).await;
         payload["type"] = json!("health_check");
         self.broadcast_json(&payload);
     }
 
     pub fn notify_voice_update(&self) {
+        if self.ws_tx.receiver_count() == 0 {
+            return;
+        }
         self.broadcast_json(&json!({
             "type": "voice_update",
             "voice": self.voice_snapshot(),

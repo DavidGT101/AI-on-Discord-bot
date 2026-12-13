@@ -50,9 +50,10 @@ impl OpusEncoder {
             ));
         }
 
+        const INV_I16_SCALE: f32 = 1.0 / 32768.0;
         let f32_slice = &mut self.pcm_f32[..expected];
         for (dst, &src) in f32_slice.iter_mut().zip(pcm_i16.iter()) {
-            *dst = f32::from(src) / 32768.0;
+            *dst = f32::from(src) * INV_I16_SCALE;
         }
         self.inner
             .encode(f32_slice, frame_size, out)

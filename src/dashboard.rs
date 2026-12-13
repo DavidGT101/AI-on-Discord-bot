@@ -6,7 +6,6 @@ use axum::routing::{get, post};
 use axum::Router;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::fs;
 use std::sync::Arc;
 use tracing::{error, info};
 
@@ -64,7 +63,7 @@ pub async fn start_dashboard_server(state: Arc<AppState>, host: &str, port: u16)
 }
 
 async fn handle_index() -> impl IntoResponse {
-    match fs::read_to_string("web/dashboard.html") {
+    match tokio::fs::read_to_string("web/dashboard.html").await {
         Ok(html) => (StatusCode::OK, Html(html)).into_response(),
         Err(_) => (StatusCode::NOT_FOUND, "Dashboard HTML not found at web/dashboard.html").into_response(),
     }
@@ -245,10 +244,10 @@ async fn handle_voice_say(State(state): State<Arc<AppState>>, Json(body): Json<V
 }
 
 async fn handle_memory_info(State(state): State<Arc<AppState>>) -> Json<Value> {
-    let cfg = state.config_snapshot();
+    let enable_memory = state.config.read().map(|c| c.enable_memory).unwrap_or(true);
     Json(json!({
         "success": true,
-        "memory": state.memory.get_stats(cfg.enable_memory),
+        "memory": state.memory.get_stats(enable_memory),
         "db_path": state.memory.get_db_path(),
     }))
 }
@@ -297,10 +296,11 @@ async fn handle_memory_update(State(state): State<Arc<AppState>>, Json(body): Js
 }
 
 async fn handle_get_filters(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let users = state.user_filters.get_all();
     Json(json!({
         "success": true,
-        "count": state.user_filters.get_count(),
-        "users": state.user_filters.get_all(),
+        "count": users.len(),
+        "users": users,
     }))
 }
 
@@ -311,8 +311,10 @@ async fn handle_add_filter(State(state): State<Arc<AppState>>, Json(body): Json<
     match state.user_filters.add_user(uid, label, reason) {
         Ok(rec) => {
             state.record_event("status", format!("🚫 User Filtered: {}", rec.user_id), json!({"action": "ADD_USER_FILTER", "user": rec}), "warning", None);
-            state.broadcast_json(&json!({"type": "filter_update", "count": state.user_filters.get_count(), "users": state.user_filters.get_all()}));
-            (StatusCode::OK, Json(json!({"success": true, "user": rec, "count": state.user_filters.get_count()})))
+            let users = state.user_filters.get_all();
+            let count = users.len();
+            state.broadcast_json(&json!({"type": "filter_update", "count": count, "users": users}));
+            (StatusCode::OK, Json(json!({"success": true, "user": rec, "count": count})))
         }
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"success": false, "error": e}))),
     }
@@ -322,8 +324,10 @@ async fn handle_remove_filter(State(state): State<Arc<AppState>>, Json(body): Js
     let uid = body["user_id"].as_str().unwrap_or("");
     if state.user_filters.remove_user(uid) {
         state.record_event("status", format!("✅ Filter Removed: Discord User {uid}"), json!({"action": "REMOVE_USER_FILTER", "user_id": uid}), "info", None);
-        state.broadcast_json(&json!({"type": "filter_update", "count": state.user_filters.get_count(), "users": state.user_filters.get_all()}));
-        (StatusCode::OK, Json(json!({"success": true, "user_id": uid, "count": state.user_filters.get_count()})))
+        let users = state.user_filters.get_all();
+        let count = users.len();
+        state.broadcast_json(&json!({"type": "filter_update", "count": count, "users": users}));
+        (StatusCode::OK, Json(json!({"success": true, "user_id": uid, "count": count})))
     } else {
         (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("User ID {uid} not found in filter.")})))
     }

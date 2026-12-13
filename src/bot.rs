@@ -8,13 +8,14 @@ use serenity::all::{
 };
 use serenity::async_trait;
 use serenity::client::Context;
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::llm::{ImagePayload, LlmResponse, normalize_image_bytes};
-use crate::memory::{extract_heuristic_facts, looks_like_personal_info};
+use crate::memory::{MemoryManager, extract_heuristic_facts, looks_like_personal_info};
 use crate::presence_utils::build_presence_context_block;
 use crate::search_tool::{format_search_context, is_search_query, search_web};
 use crate::state::AppState;
@@ -100,12 +101,17 @@ async fn download_image_attachments(state: &AppState, msg: &Message) -> Vec<Imag
     let mut images = Vec::new();
     for att in &msg.attachments {
         let ct = att.content_type.as_deref().unwrap_or("");
-        let is_img = ct.starts_with("image/")
-            || att.filename.to_ascii_lowercase().ends_with(".png")
-            || att.filename.to_ascii_lowercase().ends_with(".jpg")
-            || att.filename.to_ascii_lowercase().ends_with(".jpeg")
-            || att.filename.to_ascii_lowercase().ends_with(".webp")
-            || att.filename.to_ascii_lowercase().ends_with(".gif");
+        let has_img_ext = Path::new(&att.filename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("png")
+                    || ext.eq_ignore_ascii_case("jpg")
+                    || ext.eq_ignore_ascii_case("jpeg")
+                    || ext.eq_ignore_ascii_case("webp")
+                    || ext.eq_ignore_ascii_case("gif")
+            });
+        let is_img = ct.starts_with("image/") || has_img_ext;
         if !is_img || att.size > 15 * 1024 * 1024 {
             continue;
         }
@@ -158,7 +164,7 @@ async fn execute_llm_request(
         format!("Prompt from @{user_name}"),
         json!({
             "user": format!("{user_name} (ID: {user_id})"),
-            "prompt": &prompt[..prompt.len().min(400)],
+            "prompt": &prompt[..prompt.floor_char_boundary(400)],
             "image_count": images.len(),
         }),
         "info",
@@ -173,8 +179,8 @@ async fn execute_llm_request(
         None
     };
 
-    if cfg.enable_memory
-        && let Some(mem_block) = state.memory.build_memory_context_block(&uid_str, user_name) {
+    if let Some(ref prof) = profile
+        && let Some(mem_block) = MemoryManager::format_memory_context_block(prof, &uid_str, user_name) {
             sys_blocks.push(mem_block);
         }
     if let Some(time_block) = build_time_context_block(prompt, profile.as_ref()) {
@@ -247,7 +253,7 @@ async fn execute_llm_request(
                 "tool_name": "gemma_4_12b_router",
                 "decision": resp.model,
                 "reason": resp.upgrade_reason,
-                "thought_summary": &rt[..rt.len().min(300)],
+                "thought_summary": &rt[..rt.floor_char_boundary(300)],
             }),
             "info",
             Some(req_id.clone()),
@@ -524,8 +530,10 @@ impl EventHandler for BotHandler {
             "status" => {
                 let _ = cmd.defer(&ctx.http).await;
                 let cfg = self.state.config_snapshot();
-                let (lm_ok, lm_info, _) = self.state.llm.check_lm_studio_health(&cfg).await;
-                let (gem_ok, gem_info, _) = self.state.llm.check_gemini_health(&cfg).await;
+                let ((lm_ok, lm_info, _), (gem_ok, gem_info, _)) = tokio::join!(
+                    self.state.llm.check_lm_studio_health(&cfg),
+                    self.state.llm.check_gemini_health(&cfg),
+                );
                 let embed = CreateEmbed::new()
                     .title("🤖 System Status (Rust Native)")
                     .field("Operating Mode", format!("`{}`", self.state.llm.get_mode()), true)
@@ -562,8 +570,13 @@ impl EventHandler for BotHandler {
                 reply_interaction(&ctx, &cmd, "🧹 Conversation memory cleared for this channel.", false).await;
             }
             "dashboard" => {
-                let cfg = self.state.config_snapshot();
-                let url = format!("http://{}:{}", cfg.dashboard_host, cfg.dashboard_port);
+                let (host, port) = self
+                    .state
+                    .config
+                    .read()
+                    .map(|c| (c.dashboard_host.clone(), c.dashboard_port))
+                    .unwrap_or_else(|_| ("127.0.0.1".to_string(), 5000));
+                let url = format!("http://{host}:{port}");
                 reply_interaction(&ctx, &cmd, &format!("🌐 **Bot Monitoring Dashboard**: {url}"), false).await;
             }
             "delmydata" => {
@@ -585,7 +598,7 @@ impl EventHandler for BotHandler {
                         .title("🧠 Your Encrypted Memory Profile")
                         .field("Stored Nickname", format!("`{}`", p.nickname), true)
                         .field("User ID", format!("`{uid_str}`"), true)
-                        .field("Remembered Facts", &facts[..facts.len().min(1024)], false);
+                        .field("Remembered Facts", &facts[..facts.floor_char_boundary(1024)], false);
                     let msg = CreateInteractionResponseMessage::new().embed(embed).ephemeral(true);
                     let _ = cmd.create_response(&ctx.http, CreateInteractionResponse::Message(msg)).await;
                 } else {
@@ -714,7 +727,12 @@ impl EventHandler for BotHandler {
                 }
             }
             "help" => {
-                let cfg = self.state.config_snapshot();
+                let live_model = self
+                    .state
+                    .config
+                    .read()
+                    .map(|c| c.gemini_live_model.clone())
+                    .unwrap_or_else(|_| "gemini-4-live".to_string());
                 let help_text = format!(
                     "**🤖 GeminiOnDiscord (Rust Native) Commands**\n\
                     • `/ask <prompt> [image]` — Ask the AI (supports vision & web search)\n\
@@ -725,7 +743,7 @@ impl EventHandler for BotHandler {
                     • `/mode` / `/geminimode` — Switch local LM Studio / Gemini routing\n\
                     • `/remember` / `/mydata` / `/delmydata` — Encrypted local memory\n\
                     • `/clear` / `/status` / `/dashboard` — Context & monitoring",
-                    cfg.gemini_live_model
+                    live_model
                 );
                 reply_interaction(&ctx, &cmd, &help_text, false).await;
             }

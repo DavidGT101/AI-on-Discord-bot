@@ -310,20 +310,18 @@ impl VoiceManager {
 
 /// 24kHz mono i16 -> 48kHz stereo i16 with linear interpolation.
 pub fn upsample_24k_mono_to_48k_stereo(pcm_24k: &[u8], prev_sample: &mut Option<i16>) -> Vec<i16> {
-    let n_samples = pcm_24k.len() / 2;
-    let mut out = Vec::with_capacity(n_samples * 4);
-    for i in 0..n_samples {
-        let cur = i16::from_le_bytes([pcm_24k[i * 2], pcm_24k[i * 2 + 1]]);
-        let mid = match *prev_sample {
+    let mut out = Vec::with_capacity((pcm_24k.len() / 2) * 4);
+    let mut prev = *prev_sample;
+    for &chunk in pcm_24k.as_chunks::<2>().0 {
+        let cur = i16::from_le_bytes(chunk);
+        let mid = match prev {
             Some(p) => ((p as i32 + cur as i32) / 2) as i16,
             None => cur,
         };
-        out.push(mid);
-        out.push(mid);
-        out.push(cur);
-        out.push(cur);
-        *prev_sample = Some(cur);
+        out.extend_from_slice(&[mid, mid, cur, cur]);
+        prev = Some(cur);
     }
+    *prev_sample = prev;
     out
 }
 
@@ -333,16 +331,15 @@ pub fn downsample_48k_stereo_to_16k_mono(pcm_48k_stereo: &[i16]) -> (Vec<u8>, i3
     if stereo_frames < 3 {
         return (Vec::new(), 0);
     }
-    let mut sum_sq: f64 = 0.0;
+    let mut sum_sq: u64 = 0;
     let mut out = Vec::with_capacity((stereo_frames / 3) * 2);
     let mut acc: i32 = 0;
     let mut phase: usize = 0;
 
-    for i in 0..stereo_frames {
-        let l = pcm_48k_stereo[i * 2] as i32;
-        let r = pcm_48k_stereo[i * 2 + 1] as i32;
-        let mono = (l + r) / 2;
-        sum_sq += (mono as f64) * (mono as f64);
+    for &[l, r] in pcm_48k_stereo.as_chunks::<2>().0 {
+        let mono = (l as i32 + r as i32) / 2;
+        let m64 = i64::from(mono);
+        sum_sq += (m64 * m64) as u64;
         acc += mono;
         phase += 1;
         if phase == 3 {
@@ -352,7 +349,7 @@ pub fn downsample_48k_stereo_to_16k_mono(pcm_48k_stereo: &[i16]) -> (Vec<u8>, i3
             phase = 0;
         }
     }
-    let rms = (sum_sq / stereo_frames as f64).sqrt() as i32;
+    let rms = (sum_sq as f64 / stereo_frames as f64).sqrt() as i32;
     (out, rms)
 }
 
@@ -571,6 +568,7 @@ async fn run_voice_bridge(
         let mut ts: u32 = 0;
         let mut nonce_counter: u32 = 1;
         let mut opus_buf = [0u8; 1275];
+        let mut pkt = Vec::with_capacity(1320);
 
         loop {
             ticker.tick().await;
@@ -579,14 +577,15 @@ async fn run_voice_bridge(
             let Ok(encoded_len) = encoder.encode(&pcm, DISCORD_FRAME_SAMPLES, &mut opus_buf) else {
                 continue;
             };
-            let mut payload = opus_buf[..encoded_len].to_vec();
-
-            if let Ok(mut ds_guard) = dave_send.lock()
-                && let Some(ds) = ds_guard.as_mut()
-                    && ds.is_ready()
-                        && let Ok(enc) = ds.encrypt_opus(&payload) {
-                            payload = enc.into_owned();
-                        }
+            let dave_encrypted = dave_send.lock().ok().and_then(|mut ds_guard| {
+                let ds = ds_guard.as_mut()?;
+                if ds.is_ready() {
+                    ds.encrypt_opus(&opus_buf[..encoded_len]).ok().map(|enc| enc.into_owned())
+                } else {
+                    None
+                }
+            });
+            let payload = dave_encrypted.as_deref().unwrap_or(&opus_buf[..encoded_len]);
 
             let mut header = [0u8; 12];
             header[0] = 0x80;
@@ -599,8 +598,8 @@ async fn run_voice_bridge(
             nonce_bytes[0..4].copy_from_slice(&nonce_counter.to_be_bytes());
             let nonce = XNonce::from_slice(&nonce_bytes);
 
-            if let Ok(ct) = cipher_send.encrypt(nonce, Payload { msg: &payload, aad: &header }) {
-                let mut pkt = Vec::with_capacity(12 + ct.len() + 4);
+            if let Ok(ct) = cipher_send.encrypt(nonce, Payload { msg: payload, aad: &header }) {
+                pkt.clear();
                 pkt.extend_from_slice(&header);
                 pkt.extend_from_slice(&ct);
                 pkt.extend_from_slice(&nonce_counter.to_be_bytes());

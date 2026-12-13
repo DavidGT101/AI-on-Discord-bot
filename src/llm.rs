@@ -196,37 +196,41 @@ impl LlmManager {
     }
 
     fn extract_thought(raw: &str, reasoning_content: Option<&str>) -> (String, Option<String>) {
+        static TAG_REGEXES: OnceLock<[(Regex, Regex, &str); 2]> = OnceLock::new();
+        let regexes = TAG_REGEXES.get_or_init(|| {
+            [
+                (
+                    Regex::new(r"(?is)<thought>(.*?)</thought>").unwrap(),
+                    Regex::new(r"(?i)</thought>").unwrap(),
+                    "<thought>",
+                ),
+                (
+                    Regex::new(r"(?is)<think>(.*?)</think>").unwrap(),
+                    Regex::new(r"(?i)</think>").unwrap(),
+                    "<think>",
+                ),
+            ]
+        });
+
         let mut thought = reasoning_content
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_default();
         let mut visible = raw.to_string();
 
-        for tag in ["thought", "think"] {
-            let pat = format!(r"(?is)<{tag}>(.*?)</{tag}>");
-            if let Ok(re) = Regex::new(&pat) {
-                if let Some(c) = re.captures(&visible) {
+        for (re_pair, re_close, open_tag) in regexes {
+            if let Some(c) = re_pair.captures(&visible) {
+                if thought.is_empty() {
+                    thought = c[1].trim().to_string();
+                }
+                visible = re_pair.replace_all(&visible, "").trim().to_string();
+            } else if let Some(m) = re_close.find(&visible) {
+                let before = &visible[..m.start()];
+                if !before.to_ascii_lowercase().contains(open_tag) {
                     if thought.is_empty() {
-                        thought = c[1].trim().to_string();
+                        thought = before.trim().to_string();
                     }
-                    visible = re.replace_all(&visible, "").trim().to_string();
-                } else {
-                    let close_tag = format!("</{tag}>");
-                    let open_tag = format!("<{tag}>");
-                    if visible.to_ascii_lowercase().contains(&close_tag)
-                        && !visible.to_ascii_lowercase().contains(&open_tag)
-                    {
-                        let split_pat = format!(r"(?i)</{tag}>");
-                        if let Ok(re_split) = Regex::new(&split_pat) {
-                            let parts: Vec<&str> = re_split.splitn(&visible, 2).collect();
-                            if parts.len() == 2 {
-                                if thought.is_empty() {
-                                    thought = parts[0].trim().to_string();
-                                }
-                                visible = parts[1].trim().to_string();
-                            }
-                        }
-                    }
+                    visible = visible[m.end()..].trim().to_string();
                 }
             }
         }
@@ -397,7 +401,10 @@ impl LlmManager {
         if !resp.status().is_success() {
             let status = resp.status();
             let err_txt = resp.text().await.unwrap_or_default();
-            return Err(format!("LM Studio HTTP {status}: {}", &err_txt[..err_txt.len().min(200)]));
+            return Err(format!(
+                "LM Studio HTTP {status}: {}",
+                &err_txt[..err_txt.floor_char_boundary(200)]
+            ));
         }
 
         let val: Value = resp.json().await.map_err(|e| format!("Invalid LM Studio JSON: {e}"))?;
@@ -511,7 +518,7 @@ impl LlmManager {
             } else {
                 return Err(format!(
                     "Gemini API HTTP 400 Bad Request: {}",
-                    &err_txt[..err_txt.len().min(250)]
+                    &err_txt[..err_txt.floor_char_boundary(250)]
                 ));
             }
         }
@@ -519,29 +526,40 @@ impl LlmManager {
         if !resp.status().is_success() {
             let status = resp.status();
             let err_txt = resp.text().await.unwrap_or_default();
-            return Err(format!("Gemini API HTTP {status}: {}", &err_txt[..err_txt.len().min(250)]));
+            return Err(format!(
+                "Gemini API HTTP {status}: {}",
+                &err_txt[..err_txt.floor_char_boundary(250)]
+            ));
         }
 
         let val: Value = resp.json().await.map_err(|e| format!("Invalid Gemini JSON: {e}"))?;
-        let mut text_parts = Vec::new();
-        let mut thought_parts = Vec::new();
+        let mut text_buf = String::new();
+        let mut thought_buf = String::new();
         if let Some(parts) = val["candidates"][0]["content"]["parts"].as_array() {
             for p in parts {
                 let is_thought = p["thought"].as_bool().unwrap_or(false);
                 if let Some(t) = p["text"].as_str() {
                     if is_thought {
-                        thought_parts.push(t.to_string());
+                        if !thought_buf.is_empty() {
+                            thought_buf.push('\n');
+                        }
+                        thought_buf.push_str(t);
                     } else {
-                        text_parts.push(t.to_string());
+                        text_buf.push_str(t);
                     }
                 }
             }
         }
 
-        let content = text_parts.join("").trim().to_string();
-        if content.is_empty() {
+        let trimmed = text_buf.trim();
+        if trimmed.is_empty() {
             return Err("Gemini API returned an empty response.".to_string());
         }
+        let content = if trimmed.len() == text_buf.len() {
+            text_buf
+        } else {
+            trimmed.to_string()
+        };
 
         Ok(LlmResponse {
             content,
@@ -551,7 +569,7 @@ impl LlmManager {
             fallback_reason: None,
             is_upgraded,
             upgrade_reason: Some(upgrade_reason),
-            thought: if thought_parts.is_empty() { None } else { Some(thought_parts.join("\n")) },
+            thought: if thought_buf.is_empty() { None } else { Some(thought_buf) },
             router_thought,
         })
     }
@@ -574,7 +592,10 @@ impl LlmManager {
                     if cfg.gemini_configured() {
                         let mut resp = self.generate_gemini(cfg, messages, system_prompt, images, true).await?;
                         resp.was_fallback = true;
-                        resp.fallback_reason = Some(format!("LMS image error: {}", &e[..e.len().min(80)]));
+                        resp.fallback_reason = Some(format!(
+                            "LMS image error: {}",
+                            &e[..e.floor_char_boundary(80)]
+                        ));
                         return Ok(resp);
                     }
                     return Err(e);
@@ -591,7 +612,10 @@ impl LlmManager {
                     warn!("LM Studio failed ({e}); falling back to Gemini API...");
                     let mut resp = self.generate_gemini(cfg, messages, system_prompt, images, true).await?;
                     resp.was_fallback = true;
-                    resp.fallback_reason = Some(format!("LMS unavailable: {}", &e[..e.len().min(80)]));
+                    resp.fallback_reason = Some(format!(
+                        "LMS unavailable: {}",
+                        &e[..e.floor_char_boundary(80)]
+                    ));
                     Ok(resp)
                 }
             },

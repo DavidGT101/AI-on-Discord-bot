@@ -32,12 +32,17 @@ impl UserFilterManager {
         mgr
     }
 
-    pub fn normalize_user_id(raw: &str) -> String {
-        let mut s = raw.trim().to_string();
+    pub fn normalize_user_id_str(raw: &str) -> &str {
+        let s = raw.trim();
         if s.starts_with("<@") && s.ends_with('>') {
-            s = s.trim_matches(|c| c == '<' || c == '>' || c == '@' || c == '!').trim().to_string();
+            s.trim_matches(|c| c == '<' || c == '>' || c == '@' || c == '!').trim()
+        } else {
+            s
         }
-        s
+    }
+
+    pub fn normalize_user_id(raw: &str) -> String {
+        Self::normalize_user_id_str(raw).to_string()
     }
 
     fn load(&self) {
@@ -105,13 +110,13 @@ impl UserFilterManager {
     }
 
     pub fn is_blocked(&self, user_id: &str) -> bool {
-        let clean = Self::normalize_user_id(user_id);
+        let clean = Self::normalize_user_id_str(user_id);
         if clean.is_empty() {
             return false;
         }
         self.blocked
             .read()
-            .map(|m| m.contains_key(&clean))
+            .map(|m| m.contains_key(clean))
             .unwrap_or(false)
     }
 
@@ -134,12 +139,12 @@ impl UserFilterManager {
     }
 
     pub fn remove_user(&self, user_id: &str) -> bool {
-        let clean = Self::normalize_user_id(user_id);
+        let clean = Self::normalize_user_id_str(user_id);
         if clean.is_empty() {
             return false;
         }
         if let Ok(mut guard) = self.blocked.write()
-            && let Some(removed) = guard.remove(&clean) {
+            && let Some(removed) = guard.remove(clean) {
                 self.save_map(&guard);
                 info!("✅ Removed Discord user {} ('{}') from request filter.", clean, removed.label);
                 return true;

@@ -119,8 +119,13 @@ pub struct MemoryStats {
     pub encryption: &'static str,
 }
 
+struct MemoryDb {
+    path: String,
+    conn: Option<Connection>,
+}
+
 pub struct MemoryManager {
-    db_path: Mutex<String>,
+    db: Mutex<MemoryDb>,
     fernet: Fernet,
 }
 
@@ -129,7 +134,10 @@ impl MemoryManager {
         let key = Self::load_or_create_key(&cfg.memory_encryption_key);
         let fernet = Fernet::new(&key).expect("Invalid Fernet encryption key");
         let mgr = Self {
-            db_path: Mutex::new(cfg.memory_db_path.clone()),
+            db: Mutex::new(MemoryDb {
+                path: cfg.memory_db_path.clone(),
+                conn: None,
+            }),
             fernet,
         };
         mgr.init_db();
@@ -153,49 +161,59 @@ impl MemoryManager {
         generated
     }
 
-    fn open_conn(&self) -> Result<Connection, String> {
-        let path = self.db_path.lock().map_err(|_| "DB path lock poisoned")?.clone();
-        if let Some(parent) = Path::new(&path).parent()
+    fn open_new_conn(path: &str) -> Result<Connection, String> {
+        if let Some(parent) = Path::new(path).parent()
             && !parent.as_os_str().is_empty() {
                 let _ = fs::create_dir_all(parent);
             }
-        let conn = Connection::open(&path).map_err(|e| format!("SQLite open failed: {e}"))?;
-        let _ = conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+        let conn = Connection::open(path).map_err(|e| format!("SQLite open failed: {e}"))?;
+        let _ = conn.execute_batch(
+            "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
+        );
         Ok(conn)
     }
 
+    fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+        let mut guard = self.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        if guard.conn.is_none() {
+            guard.conn = Some(Self::open_new_conn(&guard.path)?);
+        }
+        let conn = guard.conn.as_ref().expect("connection initialized");
+        f(conn)
+    }
+
     fn init_db(&self) {
-        match self.open_conn() {
-            Ok(conn) => {
-                let schema = "
-                    CREATE TABLE IF NOT EXISTS user_profiles (
-                        user_id TEXT PRIMARY KEY,
-                        plain_nickname TEXT,
-                        encrypted_nickname BLOB NOT NULL,
-                        encrypted_facts BLOB NOT NULL,
-                        encrypted_metadata BLOB NOT NULL,
-                        created_at TEXT NOT NULL,
-                        updated_at TEXT NOT NULL
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_user_profiles_plain_nick ON user_profiles(plain_nickname);
-                    CREATE TABLE IF NOT EXISTS user_memories (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        user_id TEXT NOT NULL,
-                        category TEXT NOT NULL,
-                        encrypted_content BLOB NOT NULL,
-                        created_at TEXT NOT NULL,
-                        FOREIGN KEY (user_id) REFERENCES user_profiles(user_id) ON DELETE CASCADE
-                    );
-                    CREATE INDEX IF NOT EXISTS idx_user_memories_uid ON user_memories(user_id);
-                ";
-                if let Err(e) = conn.execute_batch(schema) {
-                    error!("Failed to initialize user_memory schema: {e}");
-                } else {
-                    let path = self.get_db_path();
-                    info!("🧠 Encrypted User Memory initialized at {path}");
-                }
+        let res = self.with_conn(|conn| {
+            let schema = "
+                CREATE TABLE IF NOT EXISTS user_profiles (
+                    user_id TEXT PRIMARY KEY,
+                    plain_nickname TEXT,
+                    encrypted_nickname BLOB NOT NULL,
+                    encrypted_facts BLOB NOT NULL,
+                    encrypted_metadata BLOB NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_profiles_plain_nick ON user_profiles(plain_nickname);
+                CREATE TABLE IF NOT EXISTS user_memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    encrypted_content BLOB NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES user_profiles(user_id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_memories_uid ON user_memories(user_id);
+            ";
+            conn.execute_batch(schema)
+                .map_err(|e| format!("Failed to initialize user_memory schema: {e}"))
+        });
+        match res {
+            Ok(()) => {
+                let path = self.get_db_path();
+                info!("🧠 Encrypted User Memory initialized at {path}");
             }
-            Err(e) => error!("Failed to initialize user memory DB: {e}"),
+            Err(e) => error!("{e}"),
         }
     }
 
@@ -250,7 +268,10 @@ impl MemoryManager {
     }
 
     pub fn get_db_path(&self) -> String {
-        self.db_path.lock().map(|g| g.clone()).unwrap_or_else(|_| "user_memory.db".to_string())
+        self.db
+            .lock()
+            .map(|g| g.path.clone())
+            .unwrap_or_else(|_| "user_memory.db".to_string())
     }
 
     pub fn set_db_path(&self, new_path: &str) -> Result<String, String> {
@@ -259,30 +280,31 @@ impl MemoryManager {
             return Err("Database path cannot be empty.".to_string());
         }
         {
-            let mut guard = self.db_path.lock().map_err(|_| "Lock poisoned")?;
-            *guard = trimmed.to_string();
+            let mut guard = self.db.lock().map_err(|_| "Lock poisoned")?;
+            guard.path = trimmed.to_string();
+            guard.conn = None;
         }
         self.init_db();
         let _ = persist_env_var("MEMORY_DB_PATH", trimmed);
         Ok(trimmed.to_string())
     }
 
-    pub fn get_user_profile(&self, user_id: &str) -> Option<UserProfile> {
-        let conn = self.open_conn().ok()?;
-        let row = conn
-            .query_row(
+    fn get_user_profile_with_conn(&self, conn: &Connection, user_id: &str) -> Option<UserProfile> {
+        let mut stmt = conn
+            .prepare_cached(
                 "SELECT plain_nickname, encrypted_nickname, encrypted_facts, encrypted_metadata, created_at, updated_at FROM user_profiles WHERE user_id = ?1",
-                params![user_id],
-                |r| {
-                    let plain: Option<String> = r.get(0)?;
-                    let enc_nick: Vec<u8> = r.get(1)?;
-                    let enc_facts: Vec<u8> = r.get(2)?;
-                    let enc_meta: Vec<u8> = r.get(3)?;
-                    let created_at: String = r.get(4)?;
-                    let updated_at: String = r.get(5)?;
-                    Ok((plain, enc_nick, enc_facts, enc_meta, created_at, updated_at))
-                },
             )
+            .ok()?;
+        let row = stmt
+            .query_row(params![user_id], |r| {
+                let plain: Option<String> = r.get(0)?;
+                let enc_nick: Vec<u8> = r.get(1)?;
+                let enc_facts: Vec<u8> = r.get(2)?;
+                let enc_meta: Vec<u8> = r.get(3)?;
+                let created_at: String = r.get(4)?;
+                let updated_at: String = r.get(5)?;
+                Ok((plain, enc_nick, enc_facts, enc_meta, created_at, updated_at))
+            })
             .optional()
             .ok()??;
 
@@ -303,6 +325,12 @@ impl MemoryManager {
         })
     }
 
+    pub fn get_user_profile(&self, user_id: &str) -> Option<UserProfile> {
+        self.with_conn(|conn| Ok(self.get_user_profile_with_conn(conn, user_id)))
+            .ok()
+            .flatten()
+    }
+
     pub fn save_user_profile(
         &self,
         user_id: &str,
@@ -311,106 +339,121 @@ impl MemoryManager {
         new_attrs: &HashMap<String, String>,
         replace_all: bool,
     ) -> Result<UserProfile, String> {
-        let conn = self.open_conn()?;
         let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
-        let existing = self.get_user_profile(user_id);
+        self.with_conn(|conn| {
+            let existing = self.get_user_profile_with_conn(conn, user_id);
 
-        let mut final_nick = existing
-            .as_ref()
-            .map(|p| p.nickname.clone())
-            .unwrap_or_default();
-        if let Some(n) = nickname
-            && !n.trim().is_empty() {
-                final_nick = n.trim().to_string();
+            let mut final_nick = existing
+                .as_ref()
+                .map(|p| p.nickname.clone())
+                .unwrap_or_default();
+            if let Some(n) = nickname
+                && !n.trim().is_empty() {
+                    final_nick = n.trim().to_string();
+                }
+            if final_nick.is_empty() {
+                final_nick = format!("User_{user_id}");
             }
-        if final_nick.is_empty() {
-            final_nick = format!("User_{user_id}");
-        }
 
-        let mut final_facts = if replace_all {
-            Vec::new()
-        } else {
-            existing.as_ref().map(|p| p.facts.clone()).unwrap_or_default()
-        };
-        for f in new_facts {
-            let clean = f.trim();
-            if !clean.is_empty() && !final_facts.iter().any(|x| x.eq_ignore_ascii_case(clean)) {
-                final_facts.push(clean.to_string());
+            let mut final_facts = if replace_all {
+                Vec::new()
+            } else {
+                existing.as_ref().map(|p| p.facts.clone()).unwrap_or_default()
+            };
+            for f in new_facts {
+                let clean = f.trim();
+                if !clean.is_empty() && !final_facts.iter().any(|x| x.eq_ignore_ascii_case(clean)) {
+                    final_facts.push(clean.to_string());
+                }
             }
-        }
 
-        let mut final_attrs = if replace_all {
-            HashMap::new()
-        } else {
-            existing.as_ref().map(|p| p.attributes.clone()).unwrap_or_default()
-        };
-        for (k, v) in new_attrs {
-            let ck = k.trim().to_string();
-            let cv = v.trim().to_string();
-            if !ck.is_empty() && !cv.is_empty() {
-                final_attrs.insert(ck, cv);
+            let mut final_attrs = if replace_all {
+                HashMap::new()
+            } else {
+                existing.as_ref().map(|p| p.attributes.clone()).unwrap_or_default()
+            };
+            for (k, v) in new_attrs {
+                let ck = k.trim();
+                let cv = v.trim();
+                if !ck.is_empty() && !cv.is_empty() {
+                    final_attrs.insert(ck.to_string(), cv.to_string());
+                }
             }
-        }
 
-        let created_at = existing
-            .as_ref()
-            .map(|p| p.created_at.clone())
-            .unwrap_or_else(|| now.clone());
+            let created_at = existing
+                .as_ref()
+                .map(|p| p.created_at.clone())
+                .unwrap_or_else(|| now.clone());
 
-        let enc_nick = self.encrypt_str(&final_nick);
-        let enc_facts = self.encrypt_json(&final_facts);
-        let meta_obj = serde_json::json!({ "attributes": &final_attrs });
-        let enc_meta = self.encrypt_json(&meta_obj);
+            let enc_nick = self.encrypt_str(&final_nick);
+            let enc_facts = self.encrypt_json(&final_facts);
+            let meta_obj = serde_json::json!({ "attributes": &final_attrs });
+            let enc_meta = self.encrypt_json(&meta_obj);
 
-        conn.execute(
-            "INSERT INTO user_profiles (user_id, plain_nickname, encrypted_nickname, encrypted_facts, encrypted_metadata, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(user_id) DO UPDATE SET
-               plain_nickname = excluded.plain_nickname,
-               encrypted_nickname = excluded.encrypted_nickname,
-               encrypted_facts = excluded.encrypted_facts,
-               encrypted_metadata = excluded.encrypted_metadata,
-               updated_at = excluded.updated_at",
-            params![user_id, final_nick, enc_nick, enc_facts, enc_meta, created_at, now],
-        )
-        .map_err(|e| format!("Failed to save profile: {e}"))?;
+            let tx = conn
+                .unchecked_transaction()
+                .map_err(|e| format!("Failed to start transaction: {e}"))?;
+            {
+                let mut upsert = tx
+                    .prepare_cached(
+                        "INSERT INTO user_profiles (user_id, plain_nickname, encrypted_nickname, encrypted_facts, encrypted_metadata, created_at, updated_at)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                         ON CONFLICT(user_id) DO UPDATE SET
+                           plain_nickname = excluded.plain_nickname,
+                           encrypted_nickname = excluded.encrypted_nickname,
+                           encrypted_facts = excluded.encrypted_facts,
+                           encrypted_metadata = excluded.encrypted_metadata,
+                           updated_at = excluded.updated_at",
+                    )
+                    .map_err(|e| format!("Failed to prepare profile upsert: {e}"))?;
+                upsert
+                    .execute(params![user_id, final_nick, enc_nick, enc_facts, enc_meta, created_at, now])
+                    .map_err(|e| format!("Failed to save profile: {e}"))?;
 
-        for f in new_facts {
-            let clean = f.trim();
-            if !clean.is_empty() {
-                let enc = self.encrypt_str(clean);
-                let _ = conn.execute(
-                    "INSERT INTO user_memories (user_id, category, encrypted_content, created_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![user_id, "fact", enc, now],
-                );
+                if !new_facts.is_empty() {
+                    let mut ins_mem = tx
+                        .prepare_cached(
+                            "INSERT INTO user_memories (user_id, category, encrypted_content, created_at) VALUES (?1, ?2, ?3, ?4)",
+                        )
+                        .map_err(|e| format!("Failed to prepare memory insert: {e}"))?;
+                    for f in new_facts {
+                        let clean = f.trim();
+                        if !clean.is_empty() {
+                            let enc = self.encrypt_str(clean);
+                            let _ = ins_mem.execute(params![user_id, "fact", enc, now]);
+                        }
+                    }
+                }
             }
-        }
+            tx.commit().map_err(|e| format!("Failed to commit profile transaction: {e}"))?;
 
-        info!(
-            "💾 Updated memory in encrypted .db for user {} (nick='{}', {} attrs, {} facts)",
-            user_id,
-            final_nick,
-            final_attrs.len(),
-            final_facts.len()
-        );
+            info!(
+                "💾 Updated memory in encrypted .db for user {} (nick='{}', {} attrs, {} facts)",
+                user_id,
+                final_nick,
+                final_attrs.len(),
+                final_facts.len()
+            );
 
-        Ok(UserProfile {
-            user_id: user_id.to_string(),
-            nickname: final_nick,
-            facts: final_facts,
-            attributes: final_attrs,
-            created_at,
-            updated_at: now,
+            Ok(UserProfile {
+                user_id: user_id.to_string(),
+                nickname: final_nick,
+                facts: final_facts,
+                attributes: final_attrs,
+                created_at,
+                updated_at: now,
+            })
         })
     }
 
     pub fn delete_user_data(&self, user_id: &str) -> bool {
-        let Ok(conn) = self.open_conn() else {
-            return false;
-        };
-        let _ = conn.execute("DELETE FROM user_memories WHERE user_id = ?1", params![user_id]);
-        let changed = conn
-            .execute("DELETE FROM user_profiles WHERE user_id = ?1", params![user_id])
+        let changed = self
+            .with_conn(|conn| {
+                let _ = conn.execute("DELETE FROM user_memories WHERE user_id = ?1", params![user_id]);
+                Ok(conn
+                    .execute("DELETE FROM user_profiles WHERE user_id = ?1", params![user_id])
+                    .unwrap_or(0))
+            })
             .unwrap_or(0);
         if changed > 0 {
             info!("🗑️ User data permanently erased for user_id={user_id} from .db");
@@ -419,39 +462,39 @@ impl MemoryManager {
     }
 
     pub fn mask_user_id(uid: &str) -> String {
-        if uid.len() <= 6 {
+        let chars: Vec<char> = uid.chars().collect();
+        if chars.len() <= 6 {
             return "***".to_string();
         }
-        format!("{}***{}", &uid[..3], &uid[uid.len() - 3..])
+        let prefix: String = chars[..3].iter().collect();
+        let suffix: String = chars[chars.len() - 3..].iter().collect();
+        format!("{prefix}***{suffix}")
     }
 
     pub fn get_all_masked_users(&self) -> Vec<MaskedUserRecord> {
-        let Ok(conn) = self.open_conn() else {
-            return Vec::new();
-        };
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT user_id, plain_nickname, encrypted_nickname, encrypted_facts, encrypted_metadata, created_at, updated_at
-             FROM user_profiles ORDER BY updated_at DESC",
-        ) else {
-            return Vec::new();
-        };
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, Vec<u8>>(2)?,
-                    r.get::<_, Vec<u8>>(3)?,
-                    r.get::<_, Vec<u8>>(4)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, String>(6)?,
-                ))
-            })
-            .ok();
+        self.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare_cached(
+                    "SELECT user_id, plain_nickname, encrypted_nickname, encrypted_facts, encrypted_metadata, created_at, updated_at
+                     FROM user_profiles ORDER BY updated_at DESC",
+                )
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                        r.get::<_, Vec<u8>>(3)?,
+                        r.get::<_, Vec<u8>>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
 
-        let mut out = Vec::new();
-        if let Some(iter) = rows {
-            for item in iter.flatten() {
+            let mut out = Vec::new();
+            for item in rows.flatten() {
                 let dec_nick = self.decrypt_str(&item.2);
                 let nick = if !dec_nick.is_empty() {
                     dec_nick
@@ -471,8 +514,9 @@ impl MemoryManager {
                     updated_at: item.6,
                 });
             }
-        }
-        out
+            Ok(out)
+        })
+        .unwrap_or_default()
     }
 
     pub fn get_stats(&self, enabled: bool) -> MemoryStats {
@@ -481,24 +525,24 @@ impl MemoryManager {
             .map(|m| ((m.len() as f64) / 1024.0 * 100.0).round() / 100.0)
             .unwrap_or(0.0);
 
-        let mut profiles_count = 0usize;
-        let mut memories_count = 0usize;
-        let mut total_facts = 0usize;
-
-        if let Ok(conn) = self.open_conn() {
-            profiles_count = conn
-                .query_row("SELECT COUNT(*) FROM user_profiles", [], |r| r.get::<_, i64>(0))
-                .unwrap_or(0) as usize;
-            memories_count = conn
-                .query_row("SELECT COUNT(*) FROM user_memories", [], |r| r.get::<_, i64>(0))
-                .unwrap_or(0) as usize;
-            if let Ok(mut stmt) = conn.prepare("SELECT encrypted_facts FROM user_profiles")
-                && let Ok(rows) = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)) {
-                    for blob in rows.flatten() {
-                        total_facts += self.decrypt_facts(&blob).len();
+        let (profiles_count, memories_count, total_facts) = self
+            .with_conn(|conn| {
+                let profiles_count = conn
+                    .query_row("SELECT COUNT(*) FROM user_profiles", [], |r| r.get::<_, i64>(0))
+                    .unwrap_or(0) as usize;
+                let memories_count = conn
+                    .query_row("SELECT COUNT(*) FROM user_memories", [], |r| r.get::<_, i64>(0))
+                    .unwrap_or(0) as usize;
+                let mut total_facts = 0usize;
+                if let Ok(mut stmt) = conn.prepare_cached("SELECT encrypted_facts FROM user_profiles")
+                    && let Ok(rows) = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)) {
+                        for blob in rows.flatten() {
+                            total_facts += self.decrypt_facts(&blob).len();
+                        }
                     }
-                }
-        }
+                Ok((profiles_count, memories_count, total_facts))
+            })
+            .unwrap_or((0, 0, 0));
 
         MemoryStats {
             enabled,
@@ -511,8 +555,7 @@ impl MemoryManager {
         }
     }
 
-    pub fn build_memory_context_block(&self, user_id: &str, display_name: &str) -> Option<String> {
-        let profile = self.get_user_profile(user_id)?;
+    pub fn format_memory_context_block(profile: &UserProfile, user_id: &str, display_name: &str) -> Option<String> {
         if profile.facts.is_empty() && profile.attributes.is_empty() && profile.nickname.is_empty() {
             return None;
         }
@@ -534,6 +577,12 @@ impl MemoryManager {
         }
         lines.push("--- END USER MEMORY PROFILE ---".to_string());
         Some(lines.join("\n"))
+    }
+
+    #[allow(dead_code)]
+    pub fn build_memory_context_block(&self, user_id: &str, display_name: &str) -> Option<String> {
+        let profile = self.get_user_profile(user_id)?;
+        Self::format_memory_context_block(&profile, user_id, display_name)
     }
 }
 

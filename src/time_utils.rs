@@ -1,81 +1,108 @@
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use regex::Regex;
+use regex::{Regex, RegexSet};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::memory::UserProfile;
 
-fn location_tz_map() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
-    static MAP: OnceLock<HashMap<&'static str, (&'static str, &'static str)>> = OnceLock::new();
-    MAP.get_or_init(|| {
-        HashMap::from([
-            ("utc", ("UTC", "UTC")),
-            ("gmt", ("UTC", "GMT")),
-            ("new york", ("America/New_York", "New York")),
-            ("nyc", ("America/New_York", "New York")),
-            ("est", ("America/New_York", "US Eastern")),
-            ("edt", ("America/New_York", "US Eastern")),
-            ("chicago", ("America/Chicago", "Chicago")),
-            ("cst", ("America/Chicago", "US Central")),
-            ("denver", ("America/Denver", "Denver")),
-            ("los angeles", ("America/Los_Angeles", "Los Angeles")),
-            ("la", ("America/Los_Angeles", "Los Angeles")),
-            ("san francisco", ("America/Los_Angeles", "San Francisco")),
-            ("seattle", ("America/Los_Angeles", "Seattle")),
-            ("pst", ("America/Los_Angeles", "US Pacific")),
-            ("pdt", ("America/Los_Angeles", "US Pacific")),
-            ("toronto", ("America/Toronto", "Toronto")),
-            ("vancouver", ("America/Vancouver", "Vancouver")),
-            ("london", ("Europe/London", "London")),
-            ("uk", ("Europe/London", "United Kingdom")),
-            ("paris", ("Europe/Paris", "Paris")),
-            ("berlin", ("Europe/Berlin", "Berlin")),
-            ("germany", ("Europe/Berlin", "Germany")),
-            ("amsterdam", ("Europe/Amsterdam", "Amsterdam")),
-            ("madrid", ("Europe/Madrid", "Madrid")),
-            ("rome", ("Europe/Rome", "Rome")),
-            ("moscow", ("Europe/Moscow", "Moscow")),
-            ("dubai", ("Asia/Dubai", "Dubai")),
-            ("india", ("Asia/Kolkata", "India")),
-            ("mumbai", ("Asia/Kolkata", "Mumbai")),
-            ("delhi", ("Asia/Kolkata", "Delhi")),
-            ("bangkok", ("Asia/Bangkok", "Bangkok")),
-            ("thailand", ("Asia/Bangkok", "Thailand")),
-            ("hanoi", ("Asia/Ho_Chi_Minh", "Hanoi")),
-            ("vietnam", ("Asia/Ho_Chi_Minh", "Vietnam")),
-            ("ho chi minh", ("Asia/Ho_Chi_Minh", "Ho Chi Minh City")),
-            ("saigon", ("Asia/Ho_Chi_Minh", "Ho Chi Minh City")),
-            ("jakarta", ("Asia/Jakarta", "Jakarta")),
-            ("indonesia", ("Asia/Jakarta", "Indonesia")),
-            ("singapore", ("Asia/Singapore", "Singapore")),
-            ("kuala lumpur", ("Asia/Kuala_Lumpur", "Kuala Lumpur")),
-            ("malaysia", ("Asia/Kuala_Lumpur", "Malaysia")),
-            ("manila", ("Asia/Manila", "Manila")),
-            ("philippines", ("Asia/Manila", "Philippines")),
-            ("hong kong", ("Asia/Hong_Kong", "Hong Kong")),
-            ("taipei", ("Asia/Taipei", "Taipei")),
-            ("taiwan", ("Asia/Taipei", "Taiwan")),
-            ("beijing", ("Asia/Shanghai", "Beijing")),
-            ("shanghai", ("Asia/Shanghai", "Shanghai")),
-            ("china", ("Asia/Shanghai", "China")),
-            ("seoul", ("Asia/Seoul", "Seoul")),
-            ("korea", ("Asia/Seoul", "South Korea")),
-            ("tokyo", ("Asia/Tokyo", "Tokyo")),
-            ("osaka", ("Asia/Tokyo", "Osaka")),
-            ("japan", ("Asia/Tokyo", "Japan")),
-            ("jst", ("Asia/Tokyo", "Japan")),
-            ("sydney", ("Australia/Sydney", "Sydney")),
-            ("melbourne", ("Australia/Melbourne", "Melbourne")),
-            ("brisbane", ("Australia/Brisbane", "Brisbane")),
-            ("perth", ("Australia/Perth", "Perth")),
-            ("australia", ("Australia/Sydney", "Australia")),
-            ("auckland", ("Pacific/Auckland", "Auckland")),
-            ("new zealand", ("Pacific/Auckland", "New Zealand")),
-            ("sao paulo", ("America/Sao_Paulo", "São Paulo")),
-            ("brazil", ("America/Sao_Paulo", "Brazil")),
-            ("mexico city", ("America/Mexico_City", "Mexico City")),
-        ])
+struct LocationIndex {
+    exact: HashMap<&'static str, (Tz, &'static str)>,
+    searchable: Vec<(&'static str, Tz, &'static str)>,
+    regex_set: RegexSet,
+}
+
+fn location_index() -> &'static LocationIndex {
+    static INDEX: OnceLock<LocationIndex> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        const RAW: &[(&str, &str, &str)] = &[
+            ("utc", "UTC", "UTC"),
+            ("gmt", "UTC", "GMT"),
+            ("new york", "America/New_York", "New York"),
+            ("nyc", "America/New_York", "New York"),
+            ("est", "America/New_York", "US Eastern"),
+            ("edt", "America/New_York", "US Eastern"),
+            ("chicago", "America/Chicago", "Chicago"),
+            ("cst", "America/Chicago", "US Central"),
+            ("denver", "America/Denver", "Denver"),
+            ("los angeles", "America/Los_Angeles", "Los Angeles"),
+            ("la", "America/Los_Angeles", "Los Angeles"),
+            ("san francisco", "America/Los_Angeles", "San Francisco"),
+            ("seattle", "America/Los_Angeles", "Seattle"),
+            ("pst", "America/Los_Angeles", "US Pacific"),
+            ("pdt", "America/Los_Angeles", "US Pacific"),
+            ("toronto", "America/Toronto", "Toronto"),
+            ("vancouver", "America/Vancouver", "Vancouver"),
+            ("london", "Europe/London", "London"),
+            ("uk", "Europe/London", "United Kingdom"),
+            ("paris", "Europe/Paris", "Paris"),
+            ("berlin", "Europe/Berlin", "Berlin"),
+            ("germany", "Europe/Berlin", "Germany"),
+            ("amsterdam", "Europe/Amsterdam", "Amsterdam"),
+            ("madrid", "Europe/Madrid", "Madrid"),
+            ("rome", "Europe/Rome", "Rome"),
+            ("moscow", "Europe/Moscow", "Moscow"),
+            ("dubai", "Asia/Dubai", "Dubai"),
+            ("india", "Asia/Kolkata", "India"),
+            ("mumbai", "Asia/Kolkata", "Mumbai"),
+            ("delhi", "Asia/Kolkata", "Delhi"),
+            ("bangkok", "Asia/Bangkok", "Bangkok"),
+            ("thailand", "Asia/Bangkok", "Thailand"),
+            ("hanoi", "Asia/Ho_Chi_Minh", "Hanoi"),
+            ("vietnam", "Asia/Ho_Chi_Minh", "Vietnam"),
+            ("ho chi minh", "Asia/Ho_Chi_Minh", "Ho Chi Minh City"),
+            ("saigon", "Asia/Ho_Chi_Minh", "Ho Chi Minh City"),
+            ("jakarta", "Asia/Jakarta", "Jakarta"),
+            ("indonesia", "Asia/Jakarta", "Indonesia"),
+            ("singapore", "Asia/Singapore", "Singapore"),
+            ("kuala lumpur", "Asia/Kuala_Lumpur", "Kuala Lumpur"),
+            ("malaysia", "Asia/Kuala_Lumpur", "Malaysia"),
+            ("manila", "Asia/Manila", "Manila"),
+            ("philippines", "Asia/Manila", "Philippines"),
+            ("hong kong", "Asia/Hong_Kong", "Hong Kong"),
+            ("taipei", "Asia/Taipei", "Taipei"),
+            ("taiwan", "Asia/Taipei", "Taiwan"),
+            ("beijing", "Asia/Shanghai", "Beijing"),
+            ("shanghai", "Asia/Shanghai", "Shanghai"),
+            ("china", "Asia/Shanghai", "China"),
+            ("seoul", "Asia/Seoul", "Seoul"),
+            ("korea", "Asia/Seoul", "South Korea"),
+            ("tokyo", "Asia/Tokyo", "Tokyo"),
+            ("osaka", "Asia/Tokyo", "Osaka"),
+            ("japan", "Asia/Tokyo", "Japan"),
+            ("jst", "Asia/Tokyo", "Japan"),
+            ("sydney", "Australia/Sydney", "Sydney"),
+            ("melbourne", "Australia/Melbourne", "Melbourne"),
+            ("brisbane", "Australia/Brisbane", "Brisbane"),
+            ("perth", "Australia/Perth", "Perth"),
+            ("australia", "Australia/Sydney", "Australia"),
+            ("auckland", "Pacific/Auckland", "Auckland"),
+            ("new zealand", "Pacific/Auckland", "New Zealand"),
+            ("sao paulo", "America/Sao_Paulo", "São Paulo"),
+            ("brazil", "America/Sao_Paulo", "Brazil"),
+            ("mexico city", "America/Mexico_City", "Mexico City"),
+        ];
+
+        let mut exact = HashMap::with_capacity(RAW.len());
+        let mut searchable = Vec::with_capacity(RAW.len());
+        let mut patterns = Vec::with_capacity(RAW.len());
+
+        for &(key, iana, label) in RAW {
+            if let Ok(tz) = iana.parse::<Tz>() {
+                exact.insert(key, (tz, label));
+                if key.len() >= 3 {
+                    searchable.push((key, tz, label));
+                    patterns.push(format!(r"(?i)\b{}\b", regex::escape(key)));
+                }
+            }
+        }
+
+        let regex_set = RegexSet::new(&patterns).expect("valid location RegexSet");
+        LocationIndex {
+            exact,
+            searchable,
+            regex_set,
+        }
     })
 }
 
@@ -96,35 +123,28 @@ pub fn resolve_timezone_from_text(location_text: &str) -> Option<(Tz, String)> {
         return Some((tz, clean.to_string()));
     }
     let lower = clean.to_ascii_lowercase();
-    let map = location_tz_map();
-    if let Some(&(iana, label)) = map.get(lower.as_str())
-        && let Ok(tz) = iana.parse::<Tz>() {
+    let idx = location_index();
+    if let Some(&(tz, label)) = idx.exact.get(lower.as_str()) {
+        return Some((tz, label.to_string()));
+    }
+    for &(key, tz, label) in &idx.searchable {
+        if lower.contains(key) {
             return Some((tz, label.to_string()));
         }
-    for (&key, &(iana, label)) in map {
-        if key.len() >= 3 && lower.contains(key)
-            && let Ok(tz) = iana.parse::<Tz>() {
-                return Some((tz, label.to_string()));
-            }
     }
     None
 }
 
 pub fn find_prompt_locations(prompt: &str) -> Vec<(Tz, String)> {
-    let lower = prompt.to_ascii_lowercase();
+    let idx = location_index();
     let mut found = Vec::new();
-    let mut seen = Vec::new();
-    for (&key, &(iana, label)) in location_tz_map() {
-        if key.len() < 3 {
-            continue;
+    let mut seen: Vec<Tz> = Vec::new();
+    for m in idx.regex_set.matches(prompt) {
+        let &(_, tz, label) = &idx.searchable[m];
+        if !seen.contains(&tz) {
+            seen.push(tz);
+            found.push((tz, label.to_string()));
         }
-        let pat = format!(r"(?i)\b{}\b", regex::escape(key));
-        if let Ok(re) = Regex::new(&pat)
-            && re.is_match(&lower) && !seen.contains(&iana)
-                && let Ok(tz) = iana.parse::<Tz>() {
-                    seen.push(iana);
-                    found.push((tz, label.to_string()));
-                }
     }
     found
 }
