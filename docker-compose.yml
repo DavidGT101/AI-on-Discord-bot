@@ -2,7 +2,6 @@ services:
   bot:
     build:
       context: .
-      network: host
     container_name: gemini-on-discord
     restart: unless-stopped
     env_file:
