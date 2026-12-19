@@ -306,12 +306,11 @@ impl AppState {
 
 #[cfg(target_os = "linux")]
 pub fn get_process_rss_bytes() -> u64 {
-    if let Ok(statm) = std::fs::read_to_string("/proc/self/statm") {
-        if let Some(pages_str) = statm.split_whitespace().nth(1) {
-            if let Ok(pages) = pages_str.parse::<u64>() {
-                return pages * 4096;
-            }
-        }
+    if let Ok(statm) = std::fs::read_to_string("/proc/self/statm")
+        && let Some(pages_str) = statm.split_whitespace().nth(1)
+        && let Ok(pages) = pages_str.parse::<u64>()
+    {
+        return pages * 4096;
     }
     0
 }
