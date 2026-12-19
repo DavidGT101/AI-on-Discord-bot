@@ -1782,7 +1782,7 @@
                   <span class="legend-val" id="legendLiteCount">0</span>
                 </div>
                 <div class="legend-item">
-                  <span class="legend-left"><span class="legend-dot" style="background: var(--accent-indigo);"></span>Gemini 4 Hydrogen</span>
+                  <span class="legend-left"><span class="legend-dot" style="background: var(--accent-indigo);"></span>Gemini Helium</span>
                   <span class="legend-val" id="legendFlashCount">0</span>
                 </div>
                 <div class="legend-item">
@@ -1802,7 +1802,7 @@
                 <span class="card-status-pill">Live Control</span>
               </div>
               <div class="card-title">Routing Strategy</div>
-              <div class="card-sub" id="modeDesc">Direct Gemini API with Gemma 4 12B thinking router (3.5 Lite &harr; 4 Hydrogen).</div>
+              <div class="card-sub" id="modeDesc">Direct Gemini API with Gemma 4 12B thinking router (3.5 Lite &harr; Helium).</div>
               <div class="mode-buttons routing-mode-buttons" style="margin-top: auto;">
                 <button class="mode-btn" id="btnModeAuto" onclick="switchMode('auto')">Auto</button>
                 <button class="mode-btn" id="btnModeLM" onclick="switchMode('lm_studio')">LM Studio</button>
@@ -1844,7 +1844,7 @@
               <div class="card-sub" id="geminiDetailDesc">Configured via .env API Key</div>
               <div class="mode-buttons gemini-mode-buttons">
                 <button class="mode-btn active" id="btnGeminiAuto" onclick="switchGeminiMode('auto')">Auto</button>
-                <button class="mode-btn" id="btnGeminiFlash" onclick="switchGeminiMode('flash')">4 Hydrogen</button>
+                <button class="mode-btn" id="btnGeminiFlash" onclick="switchGeminiMode('flash')">Helium</button>
                 <button class="mode-btn" id="btnGeminiFlashLite" onclick="switchGeminiMode('flash_lite')">3.5 Lite</button>
               </div>
               <div class="gemini-toggle-row" title="Toggle Gemini thinkingLevel (HIGH vs MINIMAL/LOW)">
@@ -1871,7 +1871,7 @@
                 <button class="btn-ghost" onclick="switchView('voice')">Open Voice &rarr;</button>
               </div>
               <div id="overviewVoiceBody" class="card-sub">
-                No active Discord voice calls. Use <span class="mono">/join</span> in Discord to start a <span class="mono">gemini-4-live</span> session.
+                No active Discord voice calls. Use <span class="mono">/join</span> in Discord to start a <span class="mono">gemini-live-1</span> session.
               </div>
             </div>
 
@@ -1942,7 +1942,7 @@
                 <div class="card-title">Discord Voice Call Monitor</div>
               </div>
               <div style="display: flex; align-items: center; gap: 8px;">
-                <span class="mini-stat" id="voiceConfiguredModel">gemini-4-live</span>
+                <span class="mini-stat" id="voiceConfiguredModel">gemini-live-1</span>
                 <span class="mini-stat" id="voiceConfiguredPersona">Voice: Aoede</span>
                 <span class="card-status-pill" id="voiceActiveBadge">0 Active</span>
               </div>
@@ -1955,8 +1955,8 @@
                 type="text"
                 id="voiceModelInput"
                 class="input-ctrl mono"
-                placeholder="Gemini Live model (e.g. gemini-4-live)"
-                value="gemini-4-live"
+                placeholder="Gemini Live model (e.g. gemini-live-1)"
+                value="gemini-live-1"
                 onkeydown="if(event.key==='Enter') saveVoiceLiveModel()"
               />
               <button class="btn-primary" id="btnSaveVoiceModel" onclick="saveVoiceLiveModel()">Set Live Model</button>
@@ -2200,7 +2200,7 @@
     let searchTerm = '';
     let allEvents = [];
     let filteredUsersList = [];
-    let lastVoiceData = { model: 'gemini-4-live', default_voice: 'Aoede', active_count: 0, sessions: [] };
+    let lastVoiceData = { model: 'gemini-live-1', default_voice: 'Aoede', active_count: 0, sessions: [] };
     let isRestarting = false;
     let restartPollInterval = null;
     let restartPollDelayTimer = null;
@@ -2210,7 +2210,7 @@
     const VIEW_META = {
       overview: { title: 'Overview', sub: 'Engine controls, latency trends, and system status' },
       stream:   { title: 'Live Stream', sub: 'Real-time prompt, tool, database, and voice telemetry' },
-      voice:    { title: 'Voice Calls', sub: 'Active Gemini 4 Live Discord voice sessions & transcripts' },
+      voice:    { title: 'Voice Calls', sub: 'Active Gemini Live 1 Discord voice sessions & transcripts' },
       memory:   { title: 'Memory DB', sub: 'SQLite file selector and AES-128-CBC zero-knowledge editor' },
       filters:  { title: 'User Filters', sub: 'Zero-request Discord user ID blocklist' },
     };
@@ -2441,9 +2441,9 @@
         updateGeminiThinkingUI(gem.thinking !== false);
 
         if (gem.routing_mode === 'auto') {
-          geminiModelCode.textContent = 'Auto (3.5 Lite <-> 4 Hydrogen)';
+          geminiModelCode.textContent = 'Auto (3.5 Lite <-> Helium)';
         } else if (gem.routing_mode === 'flash') {
-          geminiModelCode.textContent = gem.flash_model || 'gemini-4-hydrogen';
+          geminiModelCode.textContent = gem.flash_model || 'gemini-helium';
         } else {
           geminiModelCode.textContent = gem.flash_lite_model || 'gemini-3.5-flash-lite';
         }
@@ -2452,7 +2452,7 @@
           geminiStatusPill.className = 'card-status-pill pill-green';
           geminiStatusPill.textContent = 'Ready';
           if (gem.routing_mode === 'auto') geminiDetailDesc.textContent = 'Gemma 4 12B router enabled';
-          else if (gem.routing_mode === 'flash') geminiDetailDesc.textContent = `Locked to ${gem.flash_model || 'gemini-4-hydrogen'}`;
+          else if (gem.routing_mode === 'flash') geminiDetailDesc.textContent = `Locked to ${gem.flash_model || 'gemini-helium'}`;
           else geminiDetailDesc.textContent = `Locked to ${gem.flash_lite_model || 'gemini-3.5-flash-lite'}`;
         } else {
           geminiStatusPill.className = 'card-status-pill pill-yellow';
@@ -2578,7 +2578,7 @@
       bar.innerHTML = `
         <div class="bar-seg" style="width:${pct(lm)}%; background: var(--accent-emerald);" title="LM Studio: ${lm}"></div>
         <div class="bar-seg" style="width:${pct(lite)}%; background: var(--accent-sky);" title="3.5 Flash Lite: ${lite}"></div>
-        <div class="bar-seg" style="width:${pct(flash)}%; background: var(--accent-indigo);" title="4 Hydrogen: ${flash}"></div>
+        <div class="bar-seg" style="width:${pct(flash)}%; background: var(--accent-indigo);" title="Gemini Helium: ${flash}"></div>
       `;
     }
 
@@ -2605,14 +2605,14 @@
         modeBadge.className = 'card-status-pill pill-green';
         if (gemCardLabel) gemCardLabel.textContent = 'Cloud Engine (Active)';
         if (geminiRoutingMode === 'flash') {
-          modeBadge.textContent = 'Gemini (4 Hydrogen)';
-          if (modeDesc) modeDesc.textContent = 'Direct Gemini API locked to 4 Hydrogen.';
+          modeBadge.textContent = 'Gemini (Helium)';
+          if (modeDesc) modeDesc.textContent = 'Direct Gemini API locked to Gemini Helium.';
         } else if (geminiRoutingMode === 'flash_lite') {
           modeBadge.textContent = 'Gemini (3.5 Lite)';
           if (modeDesc) modeDesc.textContent = 'Direct Gemini API locked to 3.5 Flash Lite.';
         } else {
           modeBadge.textContent = 'Gemini (Auto)';
-          if (modeDesc) modeDesc.textContent = 'Direct Gemini API with Gemma 4 12B router (3.5 Lite <-> 4 Hydrogen).';
+          if (modeDesc) modeDesc.textContent = 'Direct Gemini API with Gemma 4 12B router (3.5 Lite <-> Helium).';
         }
       }
     }
@@ -2757,7 +2757,7 @@
         topVoicePill.className = activeCount > 0 ? 'card-status-pill pill-green' : 'card-status-pill';
       }
 
-      const liveModel = voice.model || 'gemini-4-live';
+      const liveModel = voice.model || 'gemini-live-1';
       document.getElementById('voiceConfiguredModel').textContent = liveModel;
       const voiceModelInput = document.getElementById('voiceModelInput');
       if (voiceModelInput && document.activeElement !== voiceModelInput) {
@@ -2774,7 +2774,7 @@
       const ovBody = document.getElementById('overviewVoiceBody');
       if (ovBody) {
         if (activeCount === 0) {
-          ovBody.innerHTML = `No active Discord voice calls. Use <span class="mono">/join</span> in Discord to connect <span class="mono">${escapeHtml(voice.model || 'gemini-4-live')}</span>.`;
+          ovBody.innerHTML = `No active Discord voice calls. Use <span class="mono">/join</span> in Discord to connect <span class="mono">${escapeHtml(voice.model || 'gemini-live-1')}</span>.`;
         } else {
           ovBody.innerHTML = sessions.map(s => `
             <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; background:var(--bg-canvas); border:1px solid var(--border); border-radius:var(--radius-sm); margin-top:6px;">
@@ -2795,7 +2795,7 @@
         container.innerHTML = `
           <div class="card" style="grid-column: 1 / -1; align-items: center; text-align: center; padding: 36px 20px;">
             <div style="font-size: 0.92rem; font-weight: 600; color: var(--text-primary);">No active voice call sessions</div>
-            <div class="card-sub">Join a voice channel in Discord and run <span class="mono">/join</span> to start a <span class="mono">${escapeHtml(voice.model || 'gemini-4-live')}</span> conversation.</div>
+            <div class="card-sub">Join a voice channel in Discord and run <span class="mono">/join</span> to start a <span class="mono">${escapeHtml(voice.model || 'gemini-live-1')}</span> conversation.</div>
           </div>
         `;
         return;
