@@ -502,7 +502,7 @@ async fn run_voice_bridge(
         let _ = vws_tx.send(WsMsg::Binary(bin)).await;
     }
 
-    // 5. Connect to Gemini Live WebSocket (`gemini-4-live`)
+    // 5. Connect to Gemini Live WebSocket (`gemini-live-1`)
     let gemini_url = format!(
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key={}",
         cfg.gemini_api_key

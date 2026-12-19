@@ -223,7 +223,7 @@ impl AppState {
             .config
             .read()
             .map(|c| (c.gemini_live_model.clone(), c.gemini_live_voice.clone()))
-            .unwrap_or_else(|_| ("gemini-4-live".to_string(), "Aoede".to_string()));
+            .unwrap_or_else(|_| ("gemini-live-1".to_string(), "Aoede".to_string()));
         let sessions = self.voice.sessions_snapshot(&live_model);
         json!({
             "model": live_model,

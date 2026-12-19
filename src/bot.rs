@@ -319,12 +319,12 @@ fn build_slash_commands() -> Vec<CreateCommand> {
                     .add_string_choice("Google Gemini API", "gemini"),
             ),
         CreateCommand::new("geminimode")
-            .description("Configure Gemini API routing (Smart Auto, 4 Hydrogen, or 3.5 Flash Lite)")
+            .description("Configure Gemini API routing (Smart Auto, Helium, or 3.5 Flash Lite)")
             .add_option(
                 CreateCommandOption::new(CommandOptionType::String, "mode", "Gemini routing strategy")
                     .required(true)
-                    .add_string_choice("Auto Upgrade (3.5 Lite <-> 4 Hydrogen)", "auto")
-                    .add_string_choice("Gemini 4 Hydrogen (Locked)", "flash")
+                    .add_string_choice("Auto Upgrade (3.5 Lite <-> Helium)", "auto")
+                    .add_string_choice("Gemini Helium (Locked)", "flash")
                     .add_string_choice("Gemini 3.5 Flash Lite (Locked)", "flash_lite"),
             ),
         CreateCommand::new("clear").description("Clear conversational context memory for this channel"),
@@ -335,14 +335,14 @@ fn build_slash_commands() -> Vec<CreateCommand> {
             .description("Tell the bot a preference or fact to remember about you")
             .add_option(CreateCommandOption::new(CommandOptionType::String, "fact", "Fact to remember").required(true)),
         CreateCommand::new("join")
-            .description("Join a voice call using Gemini 4 Live (real-time two-way voice)")
+            .description("Join a voice call using Gemini Live 1 (real-time two-way voice)")
             .add_option(CreateCommandOption::new(CommandOptionType::Channel, "channel", "Voice channel to join").required(false))
             .add_option(voice_opt)
             .add_option(CreateCommandOption::new(CommandOptionType::String, "instructions", "Optional custom voice instructions").required(false))
             .add_option(CreateCommandOption::new(CommandOptionType::Boolean, "deafen", "Join deafened (listen-only via /say)").required(false)),
         CreateCommand::new("leave").description("Leave the current voice call and stop the Gemini Live session"),
         CreateCommand::new("say")
-            .description("Send a text prompt into the active Gemini 4 Live voice call")
+            .description("Send a text prompt into the active Gemini Live 1 voice call")
             .add_option(CreateCommandOption::new(CommandOptionType::String, "message", "Prompt for the AI to speak").required(true)),
         CreateCommand::new("help").description("Show available slash commands and usage guide"),
     ]
@@ -732,7 +732,7 @@ impl EventHandler for BotHandler {
                     .config
                     .read()
                     .map(|c| c.gemini_live_model.clone())
-                    .unwrap_or_else(|_| "gemini-4-live".to_string());
+                    .unwrap_or_else(|_| "gemini-live-1".to_string());
                 let help_text = format!(
                     "**🤖 GeminiOnDiscord (Rust Native) Commands**\n\
                     • `/ask <prompt> [image]` — Ask the AI (supports vision & web search)\n\

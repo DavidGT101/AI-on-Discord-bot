@@ -12,12 +12,12 @@ use tracing::{info, warn};
 use crate::config::{AppConfig, persist_env_var};
 
 pub const GEMMA_ROUTER_SYSTEM_PROMPT: &str = "\
-You are an expert AI model routing engine. Your job is to analyze the user's prompt and decide whether to route it to Gemini 3.5 Flash-Lite or Gemini 4 Hydrogen.\n\n\
+You are an expert AI model routing engine. Your job is to analyze the user's prompt and decide whether to route it to Gemini 3.5 Flash-Lite or Gemini Helium.\n\n\
 Routing Criteria:\n\
 - Choose FLASH-LITE for casual chat, greetings, simple factual lookups, short summaries, basic translations, or everyday conversational replies.\n\
-- Choose HYDROGEN for complex coding, debugging, architecture design, multi-step mathematics, deep analytical reasoning, or when the user asks to think deeply / upgrade.\n\n\
+- Choose HELIUM for complex coding, debugging, architecture design, multi-step mathematics, deep analytical reasoning, or when the user asks to think deeply / upgrade.\n\n\
 Respond concisely with:\n\
-DECISION: FLASH-LITE or HYDROGEN\n\
+DECISION: FLASH-LITE or HELIUM\n\
 REASON: <one short sentence>";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -241,7 +241,7 @@ impl LlmManager {
     fn heuristic_routing(cfg: &AppConfig, clean_prompt: &str) -> (String, bool, String, Option<String>) {
         static RE_UPGRADE: OnceLock<Regex> = OnceLock::new();
         let re = RE_UPGRADE.get_or_init(|| {
-            Regex::new(r"(?i)\b(?:upgrade|hydrogen|4\s*hydrogen|gemini[\s-]*4|deep think|think deeply|advanced reasoning|be thorough|debug|refactor|architecture|algorithm|proof)\b").unwrap()
+            Regex::new(r"(?i)\b(?:upgrade|helium|gemini[\s-]*(?:helium|4)|deep think|think deeply|advanced reasoning|be thorough|debug|refactor|architecture|algorithm|proof)\b").unwrap()
         });
         if re.is_match(clean_prompt) || clean_prompt.contains("```") || clean_prompt.len() > 450 {
             return (
@@ -267,7 +267,7 @@ impl LlmManager {
     ) -> (String, bool, String, Option<String>) {
         let routing_mode = self.get_gemini_routing_mode();
         if routing_mode == "flash" {
-            return (cfg.gemini_flash_model.clone(), true, "Locked to 4 Hydrogen".to_string(), None);
+            return (cfg.gemini_flash_model.clone(), true, "Locked to Helium".to_string(), None);
         }
         if routing_mode == "flash_lite" {
             return (cfg.gemini_flash_lite_model.clone(), false, "Locked to 3.5 Flash-Lite".to_string(), None);
@@ -323,11 +323,11 @@ impl LlmManager {
                     static RE_DEC: OnceLock<Regex> = OnceLock::new();
                     static RE_REASON: OnceLock<Regex> = OnceLock::new();
                     let re_dec = RE_DEC.get_or_init(|| {
-                        Regex::new(r"(?i)DECISION:\s*(?:GEMINI\s*)?(?:3\.5\s*|4\s*)?(FLASH[\s_-]*LITE|3\.5[\s_-]*FLASH[\s_-]*LITE|4[\s_-]*HYDROGEN|HYDROGEN|FLASH)\b").unwrap()
+                        Regex::new(r"(?i)DECISION:\s*(?:GEMINI\s*)?(?:3\.5\s*|4\s*)?(FLASH[\s_-]*LITE|3\.5[\s_-]*FLASH[\s_-]*LITE|HELIUM|FLASH)\b").unwrap()
                     });
                     let re_reason = RE_REASON.get_or_init(|| Regex::new(r"(?i)REASON:\s*(.+)").unwrap());
 
-                    let is_hydrogen = re_dec
+                    let is_helium = re_dec
                         .captures(&visible)
                         .map(|c| {
                             let tok = c[1].to_ascii_uppercase();
@@ -340,8 +340,8 @@ impl LlmManager {
                         .map(|c| c[1].trim().to_string())
                         .unwrap_or_else(|| format!("Evaluated by {router_label}"));
 
-                    if is_hydrogen {
-                        info!("🧠 {router_label} routed to 4 HYDROGEN: {reason}");
+                    if is_helium {
+                        info!("🧠 {router_label} routed to HELIUM: {reason}");
                         return (cfg.gemini_flash_model.clone(), true, format!("{router_label}: {reason}"), thought);
                     } else {
                         info!("🧠 {router_label} routed to 3.5 FLASH-LITE: {reason}");
