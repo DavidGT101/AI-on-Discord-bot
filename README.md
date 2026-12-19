@@ -1,6 +1,6 @@
 # Discord LLM Bot (Rust Native — LM Studio + Google Gemini)
 
-A pure-Rust Discord bot built with **Serenity**, **Tokio**, and **Axum** that routes messages between your local **LM Studio** server and the **Google Gemini API** (`gemini-3.5-flash-lite` & `gemini-4-hydrogen`), complete with real-time **Gemini Live** (`gemini-4-live`) voice calls, an encrypted local SQLite user memory store, live web search, and a WebSocket monitoring dashboard.
+A pure-Rust Discord bot built with **Serenity**, **Tokio**, and **Axum** that routes messages between your local **LM Studio** server and the **Google Gemini API** (`gemini-3.5-flash-lite` & `gemini-helium`), complete with real-time **Gemini Live** (`gemini-live-1`) voice calls, an encrypted local SQLite user memory store, live web search, and a WebSocket monitoring dashboard.
 
 ---
 
@@ -14,10 +14,10 @@ A pure-Rust Discord bot built with **Serenity**, **Tokio**, and **Axum** that ro
   - **🖼️ Multimodal Image Vision**: Image attachments (PNG, JPEG, WebP, GIF, BMP) are automatically normalized in Rust (`image` crate) and routed to LM Studio's Gemma 4 with automatic Gemini fallback.
   - **🌐 Real-Time Online Web Search**: Async DuckDuckGo HTML search with Wikipedia fallback grounded directly into responses (auto-triggered for live/current queries or explicitly via **`/search <query>`**).
   - **Cloud Engine (Google Gemini API)**:
-    - **Smart Routing (`auto`)**: Uses your local Gemma 4 12B model (with heuristic fallback) to route casual chat to **Gemini 3.5 Flash Lite** (`gemini-3.5-flash-lite`) and complex coding/reasoning prompts to **Gemini 4 Hydrogen** (`gemini-4-hydrogen`).
+    - **Smart Routing (`auto`)**: Uses your local Gemma 4 12B model (with heuristic fallback) to route casual chat to **Gemini 3.5 Flash Lite** (`gemini-3.5-flash-lite`) and complex coding/reasoning prompts to **Gemini Helium** (`gemini-helium`).
     - **Thinking Control**: Toggle extended thinking on/off live from the dashboard (`thinkingLevel`: `HIGH` vs. `MINIMAL`/`LOW`).
     - **Auto Fallback**: In `auto` mode, tries LM Studio first and seamlessly falls back to Gemini if LM Studio is offline or returns an error.
-- **🎙️ Real-Time Voice Calls (`gemini-4-live`)**:
+- **🎙️ Real-Time Voice Calls (`gemini-live-1`)**:
   - Custom native Rust Discord Voice Gateway v8 + UDP RTP bridge (no Songbird, CMake, FFmpeg, or C `libopus` required):
     - Transport encryption via `chacha20poly1305` (`aead_xchacha20_poly1305_rtpsize`).
     - Discord DAVE end-to-end encryption (MLS) via `davey`.
@@ -91,8 +91,8 @@ GEMINI_API_KEY=your_gemini_api_key_here
 GEMINI_ROUTING_MODE=auto
 GEMINI_THINKING=true
 GEMINI_FLASH_LITE_MODEL=gemini-3.5-flash-lite
-GEMINI_FLASH_MODEL=gemini-4-hydrogen
-GEMINI_LIVE_MODEL=gemini-4-live
+GEMINI_FLASH_MODEL=gemini-helium
+GEMINI_LIVE_MODEL=gemini-live-1
 GEMINI_LIVE_VOICE=Aoede
 GEMINI_MODEL=gemini-3.5-flash-lite
 
@@ -195,13 +195,13 @@ docker compose down
 | :--- | :--- |
 | **`/ask <prompt> [image]`** | Ask the AI a question with optional image attachment and automatic web search grounding |
 | **`/search <query>`** | Search the web online and answer with live verified sources |
-| **`/join [channel] [voice] [instructions] [deafen]`** | Join a voice call using `gemini-4-live` for two-way live voice chat |
+| **`/join [channel] [voice] [instructions] [deafen]`** | Join a voice call using `gemini-live-1` for two-way live voice chat |
 | **`/say <message>`** | Inject a text prompt for the AI to speak into the active voice call |
 | **`/leave`** | Disconnect from the current voice call and stop the Gemini Live session |
 | **Reply to Bot / `@Bot <prompt>`** | Reply to any bot message or mention `@Bot` in a channel (or DM the bot directly) |
 | **`/status`** | Rich embed showing LM Studio & Gemini health, active mode, live model, and uptime |
 | **`/mode <mode>`** | Switch live between `auto`, `lm_studio`, and `gemini` (persisted to `.env`) |
-| **`/geminimode <mode>`** | Switch Gemini routing: `Auto Upgrade` (3.5 Lite ↔ 4 Hydrogen), `4 Hydrogen`, or `3.5 Flash Lite` |
+| **`/geminimode <mode>`** | Switch Gemini routing: `Auto Upgrade` (3.5 Lite ↔ Helium), `Helium`, or `3.5 Flash Lite` |
 | **`/mydata`** | View your encrypted memory profile and remembered facts (ephemeral) |
 | **`/remember <fact>`** | Manually save a personal preference or fact into your encrypted profile |
 | **`/delmydata`** | Permanently erase your profile and all memories from `user_memory.db` |
@@ -215,6 +215,6 @@ docker compose down
 
 - **Live Stream**: Real-time WebSocket feed of prompts, routing decisions, web searches, voice sessions, completions, and errors.
 - **Engine Controls**: Switch inference mode (`auto` / `lm_studio` / `gemini`), change Gemini routing strategy, toggle Gemini thinking, and update the LM Studio or Gemini Live model directly from the UI (persisted to `.env`).
-- **Voice Monitor**: View active `gemini-4-live` calls, inject prompts (`/api/voice/say`), change the live model (`/api/voice/model`), or disconnect sessions.
+- **Voice Monitor**: View active `gemini-live-1` calls, inject prompts (`/api/voice/say`), change the live model (`/api/voice/model`), or disconnect sessions.
 - **Encrypted Memory & User Filters**: Inspect/edit stored memory profiles (`user_memory.db`), change the DB path, and block/unblock Discord user IDs (`user_filters.json`).
 - **Restart**: Clicking **Restart Bot** exits the process cleanly so Docker (`restart: unless-stopped`) or your process supervisor automatically relaunches it.
