@@ -438,6 +438,9 @@ async fn handle_memory_update(State(state): State<Arc<AppState>>, Json(body): Js
 
     match state.memory.save_user_profile(user_id, nickname, &facts, &attrs, true) {
         Ok(profile) => {
+            if let Ok(mut m) = state.metrics.write() {
+                m.db_writes += 1;
+            }
             state.broadcast_health_check().await;
             (StatusCode::OK, Json(json!({"success": true, "profile": profile})))
         }
