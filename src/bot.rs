@@ -174,7 +174,11 @@ async fn execute_llm_request(
     // Build augmented system prompt (Memory + Time + Presence + Web Search)
     let mut sys_blocks = vec![cfg.system_prompt.clone()];
     let profile = if cfg.enable_memory {
-        state.memory.get_user_profile(&uid_str)
+        let p = state.memory.get_user_profile(&uid_str);
+        if p.is_some() && let Ok(mut m) = state.metrics.write() {
+            m.db_reads += 1;
+        }
+        p
     } else {
         None
     };
@@ -184,15 +188,24 @@ async fn execute_llm_request(
             sys_blocks.push(mem_block);
         }
     if let Some(time_block) = build_time_context_block(prompt, profile.as_ref()) {
+        if let Ok(mut m) = state.metrics.write() {
+            m.tool_calls += 1;
+        }
         sys_blocks.push(time_block);
     }
     if let Some(pres_block) = build_presence_context_block(ctx, guild_id, prompt, user_id) {
+        if let Ok(mut m) = state.metrics.write() {
+            m.tool_calls += 1;
+        }
         sys_blocks.push(pres_block);
     }
 
     if cfg.enable_web_search && (force_search || is_search_query(prompt)) {
         let (results, err) = search_web(&state.llm.http, prompt, cfg.max_search_results, 8.0).await;
         if !results.is_empty() {
+            if let Ok(mut m) = state.metrics.write() {
+                m.tool_calls += 1;
+            }
             state.record_event(
                 "tool",
                 format!("🌐 Web Search ({} results)", results.len()),
@@ -236,6 +249,14 @@ async fn execute_llm_request(
             m.lm_studio_requests += 1;
         } else {
             m.gemini_requests += 1;
+            if resp.is_upgraded || resp.model == cfg.gemini_flash_model {
+                m.gemini_flash_calls += 1;
+            } else {
+                m.gemini_flash_lite_calls += 1;
+            }
+            if resp.is_upgraded && state.llm.get_gemini_routing_mode() == "auto" {
+                m.gemini_upgrades += 1;
+            }
         }
         if resp.was_fallback {
             m.fallbacks += 1;
@@ -246,11 +267,20 @@ async fn execute_llm_request(
     state.add_channel_message(channel_id, "assistant", clean.clone());
 
     if let Some(ref rt) = resp.router_thought {
+        if let Ok(mut m) = state.metrics.write() {
+            m.tool_calls += 1;
+        }
+        let router_label = if cfg.lm_studio_model.to_ascii_lowercase().contains("gemma-4-12b") {
+            "Gemma 4 12B"
+        } else {
+            cfg.lm_studio_model.as_str()
+        };
         state.record_event(
             "tool",
-            format!("🧠 Model Router: Gemma 4 12B chose {}", resp.model),
+            format!("🧠 Model Router: {router_label} chose {}", resp.model),
             json!({
-                "tool_name": "gemma_4_12b_router",
+                "tool_name": "model_router",
+                "router_model": cfg.lm_studio_model,
                 "decision": resp.model,
                 "reason": resp.upgrade_reason,
                 "thought_summary": &rt[..rt.floor_char_boundary(300)],
@@ -276,13 +306,20 @@ async fn execute_llm_request(
     // Background heuristic memory capture when personal facts are detected
     if cfg.enable_memory && looks_like_personal_info(prompt) {
         let (nick, attrs, facts) = extract_heuristic_facts(prompt);
-        let _ = state.memory.save_user_profile(
-            &uid_str,
-            nick.as_deref().or(Some(user_name)),
-            &facts,
-            &attrs,
-            false,
-        );
+        if state
+            .memory
+            .save_user_profile(
+                &uid_str,
+                nick.as_deref().or(Some(user_name)),
+                &facts,
+                &attrs,
+                false,
+            )
+            .is_ok()
+            && let Ok(mut m) = state.metrics.write()
+        {
+            m.db_writes += 1;
+        }
     }
 
     let full_reply = format!("{clean}{}", format_response_footer(&resp));
