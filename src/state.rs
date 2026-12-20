@@ -34,6 +34,12 @@ pub struct Metrics {
     pub total_requests: u64,
     pub lm_studio_requests: u64,
     pub gemini_requests: u64,
+    pub gemini_flash_lite_calls: u64,
+    pub gemini_flash_calls: u64,
+    pub gemini_upgrades: u64,
+    pub tool_calls: u64,
+    pub db_reads: u64,
+    pub db_writes: u64,
     pub fallbacks: u64,
     pub errors: u64,
     pub durations: VecDeque<f64>,
@@ -57,10 +63,19 @@ impl Metrics {
         json!({
             "total_requests": self.total_requests,
             "lm_studio_requests": self.lm_studio_requests,
+            "lm_studio_success": self.lm_studio_requests,
             "gemini_requests": self.gemini_requests,
+            "gemini_flash_lite_calls": self.gemini_flash_lite_calls,
+            "gemini_flash_calls": self.gemini_flash_calls,
+            "gemini_upgrades": self.gemini_upgrades,
+            "tool_calls": self.tool_calls,
+            "db_reads": self.db_reads,
+            "db_writes": self.db_writes,
             "fallbacks": self.fallbacks,
+            "gemini_fallback": self.fallbacks,
             "errors": self.errors,
             "avg_duration": avg,
+            "recent_durations": self.durations,
         })
     }
 }
@@ -250,12 +265,14 @@ impl AppState {
         } else {
             json!({ "enabled": false })
         };
+        let metrics_snap = self.metrics.read().map(|m| m.snapshot()).unwrap_or_else(|_| json!({}));
 
         json!({
             "boot_id": self.boot_id,
             "can_rebuild": std::path::Path::new("Cargo.toml").exists() && !std::path::Path::new("/.dockerenv").exists(),
             "mode": self.llm.get_mode(),
             "uptime": self.uptime_str(),
+            "metrics": metrics_snap,
             "lm_studio": {
                 "online": lm_ok,
                 "info": lm_info,
