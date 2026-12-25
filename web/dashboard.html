@@ -1312,7 +1312,7 @@
 
     .db-stat-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
 
@@ -2123,6 +2123,10 @@
                 <div class="db-stat-tile">
                   <div class="lbl">Audit Log</div>
                   <div class="val" id="textActiveDbMemories">0</div>
+                </div>
+                <div class="db-stat-tile">
+                  <div class="lbl">Semantic Vectors</div>
+                  <div class="val" id="textActiveDbVectors">0</div>
                 </div>
               </div>
 
@@ -3558,6 +3562,8 @@
           document.getElementById('textActiveDbProfiles').textContent = s.profiles_count || 0;
           document.getElementById('textActiveDbFacts').textContent = s.active_facts_count ?? s.total_facts ?? s.memories_count ?? 0;
           document.getElementById('textActiveDbMemories').textContent = s.memories_count || 0;
+          const vecEl = document.getElementById('textActiveDbVectors');
+          if (vecEl) vecEl.textContent = s.semantic_vectors_count || 0;
           document.getElementById('textActiveDbSize').textContent = `${s.db_size_kb || 0} KB`;
           document.getElementById('navMemoryCount').textContent = s.profiles_count || 0;
         }
