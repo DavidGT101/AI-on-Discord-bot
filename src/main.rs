@@ -5,7 +5,9 @@ mod llm;
 mod memory;
 mod opus_codec;
 mod presence_utils;
+mod scheduler;
 mod search_tool;
+mod semantic_memory;
 mod state;
 mod time_utils;
 mod user_filter;
@@ -175,5 +177,119 @@ mod tests {
         let mut mono_out = vec![0i16; 960];
         let ms = mono_dec.decode(&encoded[..mn], &mut mono_out, 960).unwrap();
         assert_eq!(ms, 960);
+    }
+
+    #[test]
+    fn test_semantic_vector_memory_roundtrip() {
+        use base64::Engine;
+        use rand::RngCore;
+
+        let v_rust = semantic_memory::compute_local_embedding("Deploying Rust async Discord bot with Docker");
+        let v_query = semantic_memory::compute_local_embedding("How do we deploy the Rust Discord bot in Docker?");
+        let v_unrelated = semantic_memory::compute_local_embedding("Chocolate chip cookie baking recipe with butter");
+        let sim_rel = semantic_memory::cosine_similarity_blob(&v_query, &semantic_memory::encode_embedding_bytes(&v_rust));
+        let sim_unrel = semantic_memory::cosine_similarity_blob(&v_query, &semantic_memory::encode_embedding_bytes(&v_unrelated));
+        assert!(sim_rel > sim_unrel + 0.25, "expected related similarity ({sim_rel}) >> unrelated ({sim_unrel})");
+
+        let tmp_dir = std::env::temp_dir().join(format!("gemini_sem_test_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let db_path = tmp_dir.join("sem_mem.db");
+
+        let mut raw_key = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut raw_key);
+        let mut cfg = config::AppConfig::from_env();
+        cfg.memory_db_path = db_path.to_string_lossy().into_owned();
+        cfg.memory_encryption_key = base64::engine::general_purpose::URL_SAFE.encode(raw_key);
+
+        let mem = memory::MemoryManager::new(&cfg);
+        mem.store_semantic_memory(memory::SemanticMemoryInsert {
+            guild_id: Some(42),
+            channel_id: 100,
+            user_id: "u1",
+            text: "We switched the Discord bot deployment to Docker Compose with Rust 1.100",
+            embedding: &v_rust,
+            embedding_kind: semantic_memory::LOCAL_EMBEDDING_KIND,
+        })
+        .unwrap();
+        mem.store_semantic_memory(memory::SemanticMemoryInsert {
+            guild_id: Some(42),
+            channel_id: 200,
+            user_id: "u2",
+            text: "Best chocolate chip cookie baking recipe uses browned butter",
+            embedding: &v_unrelated,
+            embedding_kind: semantic_memory::LOCAL_EMBEDDING_KIND,
+        })
+        .unwrap();
+
+        let hits = mem.search_semantic_memories(memory::SemanticSearchQuery {
+            guild_id: Some(42),
+            user_id: "u1",
+            query_embedding: &v_query,
+            embedding_kind: semantic_memory::LOCAL_EMBEDDING_KIND,
+            top_k: 2,
+            min_score: 0.2,
+        });
+        assert!(!hits.is_empty());
+        assert_eq!(hits[0].channel_id, "100");
+        assert!(hits[0].text.contains("Docker Compose"));
+
+        // Different guild should never see guild 42 memories
+        let other_guild_hits = mem.search_semantic_memories(memory::SemanticSearchQuery {
+            guild_id: Some(99),
+            user_id: "u1",
+            query_embedding: &v_query,
+            embedding_kind: semantic_memory::LOCAL_EMBEDDING_KIND,
+            top_k: 2,
+            min_score: 0.2,
+        });
+        assert!(other_guild_hits.is_empty());
+
+        assert!(mem.delete_user_data("u1"));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_scheduler_parsing_feeds_and_storage() {
+        assert_eq!(scheduler::parse_duration_secs("10m"), Some(600));
+        assert_eq!(scheduler::parse_duration_secs("2h30m"), Some(9000));
+        assert_eq!(scheduler::parse_duration_secs("daily"), Some(86_400));
+        assert_eq!(scheduler::format_duration_human(3600), "1h");
+
+        let rss_xml = r#"<rss><channel>
+            <item><title><![CDATA[Rust 1.100 & Cargo Updates]]></title><link>https://example.com/rust</link><guid>g-1</guid></item>
+        </channel></rss>"#;
+        let rss_entries = scheduler::parse_feed_entries(rss_xml);
+        assert_eq!(rss_entries.len(), 1);
+        assert_eq!(rss_entries[0].title, "Rust 1.100 & Cargo Updates");
+        assert_eq!(rss_entries[0].link, "https://example.com/rust");
+
+        let atom_xml = r#"<feed>
+            <entry><id>atom-1</id><title>Gemini Helium Released</title><link rel="alternate" href="https://example.com/helium"/></entry>
+        </feed>"#;
+        let atom_entries = scheduler::parse_feed_entries(atom_xml);
+        assert_eq!(atom_entries.len(), 1);
+        assert_eq!(atom_entries[0].id, "atom-1");
+        assert_eq!(atom_entries[0].link, "https://example.com/helium");
+
+        let tmp_dir = std::env::temp_dir().join(format!("gemini_sched_test_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+        let db_path = tmp_dir.join("sched.db");
+        let sched = scheduler::TaskScheduler::new(&db_path.to_string_lossy());
+        let task = sched
+            .add_task(scheduler::NewTaskRequest {
+                kind: "reminder".to_string(),
+                guild_id: Some(77),
+                channel_id: 88,
+                user_id: 99,
+                payload: "Check CI build".to_string(),
+                delay_secs: 300,
+                interval_secs: None,
+            })
+            .unwrap();
+        assert_eq!(sched.list_tasks(Some(77)).len(), 1);
+        assert!(sched.remove_task(&task.id));
+        assert!(sched.list_tasks(Some(77)).is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

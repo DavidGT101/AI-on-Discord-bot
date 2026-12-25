@@ -16,6 +16,9 @@ use std::sync::{Mutex, OnceLock};
 use tracing::{error, info, warn};
 
 use crate::config::{AppConfig, persist_env_var};
+use crate::semantic_memory::{LOCAL_EMBEDDING_KIND, cosine_similarity_blob, encode_embedding_bytes};
+
+const MAX_SEMANTIC_ROWS: i64 = 2500;
 
 type HmacSha256 = Hmac<Sha256>;
 type Aes128CbcEnc = cbc::Encryptor<Aes128>;
@@ -116,7 +119,37 @@ pub struct MemoryStats {
     pub profiles_count: usize,
     pub memories_count: usize,
     pub total_facts: usize,
+    pub semantic_vectors_count: usize,
     pub encryption: &'static str,
+}
+
+#[derive(Debug, Clone)]
+pub struct SemanticMemoryInsert<'a> {
+    pub guild_id: Option<u64>,
+    pub channel_id: u64,
+    pub user_id: &'a str,
+    pub text: &'a str,
+    pub embedding: &'a [f32],
+    pub embedding_kind: &'a str,
+}
+
+#[derive(Debug, Clone)]
+pub struct SemanticSearchQuery<'a> {
+    pub guild_id: Option<u64>,
+    pub user_id: &'a str,
+    pub query_embedding: &'a [f32],
+    pub embedding_kind: &'a str,
+    pub top_k: usize,
+    pub min_score: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SemanticHit {
+    pub channel_id: String,
+    pub user_id: String,
+    pub text: String,
+    pub score: f32,
+    pub created_at: String,
 }
 
 struct MemoryDb {
@@ -204,6 +237,19 @@ impl MemoryManager {
                     FOREIGN KEY (user_id) REFERENCES user_profiles(user_id) ON DELETE CASCADE
                 );
                 CREATE INDEX IF NOT EXISTS idx_user_memories_uid ON user_memories(user_id);
+                CREATE TABLE IF NOT EXISTS semantic_memories (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    guild_id TEXT NOT NULL,
+                    channel_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    encrypted_text BLOB NOT NULL,
+                    embedding BLOB NOT NULL,
+                    embedding_dim INTEGER NOT NULL,
+                    embedding_kind TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_semantic_scope ON semantic_memories(guild_id, embedding_kind, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_semantic_uid ON semantic_memories(user_id);
             ";
             conn.execute_batch(schema)
                 .map_err(|e| format!("Failed to initialize user_memory schema: {e}"))
@@ -450,15 +496,172 @@ impl MemoryManager {
         let changed = self
             .with_conn(|conn| {
                 let _ = conn.execute("DELETE FROM user_memories WHERE user_id = ?1", params![user_id]);
-                Ok(conn
+                let sem_del = conn
+                    .execute("DELETE FROM semantic_memories WHERE user_id = ?1", params![user_id])
+                    .unwrap_or(0);
+                let prof_del = conn
                     .execute("DELETE FROM user_profiles WHERE user_id = ?1", params![user_id])
-                    .unwrap_or(0))
+                    .unwrap_or(0);
+                Ok(prof_del + sem_del)
             })
             .unwrap_or(0);
         if changed > 0 {
             info!("🗑️ User data permanently erased for user_id={user_id} from .db");
         }
         changed > 0
+    }
+
+    pub fn store_semantic_memory(&self, entry: SemanticMemoryInsert<'_>) -> Result<(), String> {
+        let clean = entry.text.trim();
+        if clean.is_empty() || entry.embedding.is_empty() {
+            return Ok(());
+        }
+        let guild_scope = entry
+            .guild_id
+            .map(|g| g.to_string())
+            .unwrap_or_else(|| "dm".to_string());
+        let channel_s = entry.channel_id.to_string();
+        let enc_text = self.encrypt_str(clean);
+        let blob = encode_embedding_bytes(entry.embedding);
+        let dim = entry.embedding.len() as i64;
+        let now = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+
+        self.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare_cached(
+                    "INSERT INTO semantic_memories (guild_id, channel_id, user_id, encrypted_text, embedding, embedding_dim, embedding_kind, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )
+                .map_err(|e| format!("Failed to prepare semantic insert: {e}"))?;
+            stmt.execute(params![
+                guild_scope,
+                channel_s,
+                entry.user_id,
+                enc_text,
+                blob,
+                dim,
+                entry.embedding_kind,
+                now
+            ])
+            .map_err(|e| format!("Failed to insert semantic memory: {e}"))?;
+
+            // Keep semantic table bounded so disk & scan latency remain tiny
+            let _ = conn.execute(
+                "DELETE FROM semantic_memories WHERE id NOT IN (SELECT id FROM semantic_memories ORDER BY id DESC LIMIT ?1)",
+                params![MAX_SEMANTIC_ROWS],
+            );
+            Ok(())
+        })
+    }
+
+    pub fn search_semantic_memories(&self, q: SemanticSearchQuery<'_>) -> Vec<SemanticHit> {
+        if q.query_embedding.is_empty() || q.top_k == 0 {
+            return Vec::new();
+        }
+        let guild_scope = q
+            .guild_id
+            .map(|g| g.to_string())
+            .unwrap_or_else(|| "dm".to_string());
+        let is_dm = q.guild_id.is_none();
+        let dim = q.query_embedding.len() as i64;
+
+        self.with_conn(|conn| {
+            // Only decrypt the top-K winning rows; scan compact float32 BLOBs directly
+            let mut scored: Vec<(f32, String, String, Vec<u8>, String)> = Vec::new();
+            let mut rank_idx: usize = 0;
+
+            let sql = if is_dm {
+                "SELECT channel_id, user_id, encrypted_text, embedding, created_at
+                 FROM semantic_memories
+                 WHERE guild_id = ?1 AND user_id = ?2 AND embedding_kind = ?3 AND embedding_dim = ?4
+                 ORDER BY id DESC LIMIT 1500"
+            } else {
+                "SELECT channel_id, user_id, encrypted_text, embedding, created_at
+                 FROM semantic_memories
+                 WHERE guild_id = ?1 AND embedding_kind = ?2 AND embedding_dim = ?3
+                 ORDER BY id DESC LIMIT 1500"
+            };
+
+            let mut stmt = conn.prepare_cached(sql).map_err(|e| e.to_string())?;
+            let mapper = |r: &rusqlite::Row<'_>| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                    r.get::<_, Vec<u8>>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            };
+
+            let mut process_row = |ch: String, uid: String, enc: Vec<u8>, emb: Vec<u8>, ts: String| {
+                let raw_sim = cosine_similarity_blob(q.query_embedding, &emb);
+                rank_idx += 1;
+                if raw_sim >= q.min_score {
+                    // Subtle recency tie-breaker (up to +0.025 for newest memories)
+                    let recency_bonus = 0.025 / (1.0 + (rank_idx as f32) * 0.05);
+                    scored.push((raw_sim + recency_bonus, ch, uid, enc, ts));
+                }
+            };
+
+            if is_dm {
+                let rows = stmt
+                    .query_map(params![guild_scope, q.user_id, q.embedding_kind, dim], mapper)
+                    .map_err(|e| e.to_string())?;
+                for row in rows.flatten() {
+                    process_row(row.0, row.1, row.2, row.3, row.4);
+                }
+            } else {
+                let rows = stmt
+                    .query_map(params![guild_scope, q.embedding_kind, dim], mapper)
+                    .map_err(|e| e.to_string())?;
+                for row in rows.flatten() {
+                    process_row(row.0, row.1, row.2, row.3, row.4);
+                }
+            }
+
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let mut hits = Vec::with_capacity(q.top_k);
+            for (score, channel_id, user_id, enc_text, created_at) in scored.into_iter().take(q.top_k) {
+                let text = self.decrypt_str(&enc_text);
+                if !text.is_empty() {
+                    hits.push(SemanticHit {
+                        channel_id,
+                        user_id,
+                        text,
+                        score: score.min(1.0),
+                        created_at,
+                    });
+                }
+            }
+            Ok(hits)
+        })
+        .unwrap_or_default()
+    }
+
+    pub fn min_score_for_kind(embedding_kind: &str) -> f32 {
+        if embedding_kind == LOCAL_EMBEDDING_KIND {
+            0.22
+        } else {
+            0.42
+        }
+    }
+
+    pub fn format_semantic_context_block(hits: &[SemanticHit]) -> Option<String> {
+        if hits.is_empty() {
+            return None;
+        }
+        let mut lines = vec![
+            "--- SEMANTICALLY RECALLED CROSS-CHANNEL MEMORIES ---".to_string(),
+            "Relevant excerpts recalled from past conversations (use naturally if helpful):".to_string(),
+        ];
+        for h in hits {
+            lines.push(format!(
+                "- [Channel <#{}> | {} | sim={:.2}] {}",
+                h.channel_id, h.created_at, h.score, h.text
+            ));
+        }
+        lines.push("--- END RECALLED MEMORIES ---".to_string());
+        Some(lines.join("\n"))
     }
 
     pub fn mask_user_id(uid: &str) -> String {
@@ -525,13 +728,16 @@ impl MemoryManager {
             .map(|m| ((m.len() as f64) / 1024.0 * 100.0).round() / 100.0)
             .unwrap_or(0.0);
 
-        let (profiles_count, memories_count, total_facts) = self
+        let (profiles_count, memories_count, total_facts, semantic_vectors_count) = self
             .with_conn(|conn| {
                 let profiles_count = conn
                     .query_row("SELECT COUNT(*) FROM user_profiles", [], |r| r.get::<_, i64>(0))
                     .unwrap_or(0) as usize;
                 let memories_count = conn
                     .query_row("SELECT COUNT(*) FROM user_memories", [], |r| r.get::<_, i64>(0))
+                    .unwrap_or(0) as usize;
+                let semantic_vectors_count = conn
+                    .query_row("SELECT COUNT(*) FROM semantic_memories", [], |r| r.get::<_, i64>(0))
                     .unwrap_or(0) as usize;
                 let mut total_facts = 0usize;
                 if let Ok(mut stmt) = conn.prepare_cached("SELECT encrypted_facts FROM user_profiles")
@@ -540,9 +746,9 @@ impl MemoryManager {
                             total_facts += self.decrypt_facts(&blob).len();
                         }
                     }
-                Ok((profiles_count, memories_count, total_facts))
+                Ok((profiles_count, memories_count, total_facts, semantic_vectors_count))
             })
-            .unwrap_or((0, 0, 0));
+            .unwrap_or((0, 0, 0, 0));
 
         MemoryStats {
             enabled,
@@ -551,6 +757,7 @@ impl MemoryManager {
             profiles_count,
             memories_count,
             total_facts,
+            semantic_vectors_count,
             encryption: "AES-128-CBC + HMAC-SHA256 (Fernet)",
         }
     }

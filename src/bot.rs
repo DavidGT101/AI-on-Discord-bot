@@ -15,9 +15,14 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::llm::{ImagePayload, LlmResponse, normalize_image_bytes};
-use crate::memory::{MemoryManager, extract_heuristic_facts, looks_like_personal_info};
+use crate::memory::{
+    MemoryManager, SemanticMemoryInsert, SemanticSearchQuery, extract_heuristic_facts,
+    looks_like_personal_info,
+};
 use crate::presence_utils::build_presence_context_block;
+use crate::scheduler::{NewTaskRequest, format_duration_human, parse_duration_secs};
 use crate::search_tool::{format_search_context, is_search_query, search_web};
+use crate::semantic_memory::compute_embedding;
 use crate::state::AppState;
 use crate::time_utils::build_time_context_block;
 use crate::voice::{SUPPORTED_LIVE_VOICES, VoiceJoinRequest};
@@ -187,6 +192,34 @@ async fn execute_llm_request(
         && let Some(mem_block) = MemoryManager::format_memory_context_block(prof, &uid_str, user_name) {
             sys_blocks.push(mem_block);
         }
+    if cfg.enable_memory && cfg.enable_semantic_memory && prompt.trim().len() >= 8 {
+        let (query_vec, emb_kind) = compute_embedding(&state.llm, &cfg, prompt).await;
+        let hits = state.memory.search_semantic_memories(SemanticSearchQuery {
+            guild_id: guild_id.map(|g| g.get()),
+            user_id: &uid_str,
+            query_embedding: &query_vec,
+            embedding_kind: &emb_kind,
+            top_k: cfg.semantic_top_k,
+            min_score: MemoryManager::min_score_for_kind(&emb_kind),
+        });
+        if let Some(sem_block) = MemoryManager::format_semantic_context_block(&hits) {
+            if let Ok(mut m) = state.metrics.write() {
+                m.db_reads += 1;
+            }
+            state.record_event(
+                "database",
+                format!("🔍 Semantic Recall ({} cross-channel hit(s))", hits.len()),
+                json!({
+                    "operation": "READ",
+                    "embedding_kind": emb_kind,
+                    "hits": hits.len(),
+                }),
+                "info",
+                Some(req_id.clone()),
+            );
+            sys_blocks.push(sem_block);
+        }
+    }
     if let Some(time_block) = build_time_context_block(prompt, profile.as_ref()) {
         if let Ok(mut m) = state.metrics.write() {
             m.tool_calls += 1;
@@ -322,6 +355,38 @@ async fn execute_llm_request(
         }
     }
 
+    // Background semantic vector indexing for cross-channel recall (non-blocking)
+    if cfg.enable_memory && cfg.enable_semantic_memory && prompt.trim().len() >= 6 {
+        let st_clone = state.clone();
+        let cfg_clone = cfg.clone();
+        let gid_raw = guild_id.map(|g| g.get());
+        let uid_clone = uid_str.clone();
+        let summary = format!(
+            "{}: {} => Assistant: {}",
+            user_name,
+            &prompt[..prompt.floor_char_boundary(220)],
+            &clean[..clean.floor_char_boundary(280)]
+        );
+        tokio::spawn(async move {
+            let (vec, kind) = compute_embedding(&st_clone.llm, &cfg_clone, &summary).await;
+            if st_clone
+                .memory
+                .store_semantic_memory(SemanticMemoryInsert {
+                    guild_id: gid_raw,
+                    channel_id,
+                    user_id: &uid_clone,
+                    text: &summary,
+                    embedding: &vec,
+                    embedding_kind: &kind,
+                })
+                .is_ok()
+                && let Ok(mut m) = st_clone.metrics.write()
+            {
+                m.db_writes += 1;
+            }
+        });
+    }
+
     let full_reply = format!("{clean}{}", format_response_footer(&resp));
     Ok((resp, full_reply))
 }
@@ -371,6 +436,37 @@ fn build_slash_commands() -> Vec<CreateCommand> {
         CreateCommand::new("remember")
             .description("Tell the bot a preference or fact to remember about you")
             .add_option(CreateCommandOption::new(CommandOptionType::String, "fact", "Fact to remember").required(true)),
+        CreateCommand::new("recall")
+            .description("Semantically search past cross-channel memories and facts")
+            .add_option(CreateCommandOption::new(CommandOptionType::String, "query", "Topic or phrase to recall").required(true)),
+        CreateCommand::new("remind")
+            .description("Schedule a one-time or recurring reminder in this channel")
+            .add_option(CreateCommandOption::new(CommandOptionType::String, "when", "Delay (e.g. 10m, 2h30m, 1d) or ISO timestamp").required(true))
+            .add_option(CreateCommandOption::new(CommandOptionType::String, "message", "Reminder message").required(true))
+            .add_option(CreateCommandOption::new(CommandOptionType::String, "repeat", "Optional repeat interval (e.g. hourly, daily, 30m)").required(false)),
+        CreateCommand::new("rss")
+            .description("Monitor an RSS or Atom news feed periodically in this channel")
+            .add_option(
+                CreateCommandOption::new(CommandOptionType::String, "action", "Feed action")
+                    .required(true)
+                    .add_string_choice("Add feed monitor", "add")
+                    .add_string_choice("List active feeds", "list")
+                    .add_string_choice("Remove feed by task ID", "remove"),
+            )
+            .add_option(CreateCommandOption::new(CommandOptionType::String, "url", "RSS/Atom feed URL (for add)").required(false))
+            .add_option(CreateCommandOption::new(CommandOptionType::Integer, "interval_mins", "Check interval in minutes (default 30, min 5)").required(false))
+            .add_option(CreateCommandOption::new(CommandOptionType::String, "task_id", "Task ID to remove (for remove)").required(false)),
+        CreateCommand::new("schedule")
+            .description("Schedule periodic server stats updates or manage scheduled tasks")
+            .add_option(
+                CreateCommandOption::new(CommandOptionType::String, "action", "Scheduler action")
+                    .required(true)
+                    .add_string_choice("Enable periodic server stats in this channel", "stats")
+                    .add_string_choice("List all scheduled tasks", "list")
+                    .add_string_choice("Remove a task by ID", "remove"),
+            )
+            .add_option(CreateCommandOption::new(CommandOptionType::Integer, "interval_mins", "Interval in minutes (default 60, min 5)").required(false))
+            .add_option(CreateCommandOption::new(CommandOptionType::String, "task_id", "Task ID to remove").required(false)),
         CreateCommand::new("join")
             .description("Join a voice call using Gemini Live 1 (real-time two-way voice)")
             .add_option(CreateCommandOption::new(CommandOptionType::Channel, "channel", "Voice channel to join").required(false))
@@ -400,6 +496,9 @@ impl EventHandler for BotHandler {
             Ok(cmds) => info!("✅ Registered {} global slash commands", cmds.len()),
             Err(e) => error!("Failed to register slash commands: {e}"),
         }
+        self.state
+            .scheduler
+            .ensure_started(self.state.clone(), ctx.http.clone(), ctx.cache.clone());
         self.state.record_event(
             "status",
             format!("Bot Ready as {} (Rust Native)", ready.user.name),
@@ -646,8 +745,224 @@ impl EventHandler for BotHandler {
                 let fact = cmd.data.options.first().and_then(|o| o.value.as_str()).unwrap_or("").trim();
                 let (nick, attrs, facts) = extract_heuristic_facts(fact);
                 match self.state.memory.save_user_profile(&uid_str, nick.as_deref().or(Some(&user_name)), &facts, &attrs, false) {
-                    Ok(_) => reply_interaction(&ctx, &cmd, &format!("💾 Saved to your encrypted memory: *{fact}*"), true).await,
+                    Ok(_) => {
+                        let cfg = self.state.config_snapshot();
+                        if cfg.enable_semantic_memory && !fact.is_empty() {
+                            let (vec, kind) = compute_embedding(&self.state.llm, &cfg, fact).await;
+                            let _ = self.state.memory.store_semantic_memory(SemanticMemoryInsert {
+                                guild_id: cmd.guild_id.map(|g| g.get()),
+                                channel_id: cmd.channel_id.get(),
+                                user_id: &uid_str,
+                                text: &format!("{user_name} remembered: {fact}"),
+                                embedding: &vec,
+                                embedding_kind: &kind,
+                            });
+                        }
+                        if let Ok(mut m) = self.state.metrics.write() {
+                            m.db_writes += 1;
+                        }
+                        reply_interaction(&ctx, &cmd, &format!("💾 Saved to your encrypted & semantic memory: *{fact}*"), true).await;
+                    }
                     Err(e) => reply_interaction(&ctx, &cmd, &format!("❌ Failed to save memory: {e}"), true).await,
+                }
+            }
+            "recall" => {
+                let query = cmd.data.options.first().and_then(|o| o.value.as_str()).unwrap_or("").trim();
+                if query.is_empty() {
+                    reply_interaction(&ctx, &cmd, "❌ Provide a topic or phrase to search.", true).await;
+                    return;
+                }
+                let cfg = self.state.config_snapshot();
+                let (qvec, kind) = compute_embedding(&self.state.llm, &cfg, query).await;
+                let hits = self.state.memory.search_semantic_memories(SemanticSearchQuery {
+                    guild_id: cmd.guild_id.map(|g| g.get()),
+                    user_id: &uid_str,
+                    query_embedding: &qvec,
+                    embedding_kind: &kind,
+                    top_k: 5,
+                    min_score: MemoryManager::min_score_for_kind(&kind) * 0.75,
+                });
+                if hits.is_empty() {
+                    reply_interaction(&ctx, &cmd, &format!("🔍 No semantic memories matched *{query}* yet."), true).await;
+                } else {
+                    let body = hits
+                        .iter()
+                        .enumerate()
+                        .map(|(i, h)| {
+                            let snip = &h.text[..h.text.floor_char_boundary(220)];
+                            format!("**{}.** (<#{}> • `{:.0}%` • {})\n{}", i + 1, h.channel_id, h.score * 100.0, h.created_at, snip)
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n\n");
+                    let embed = CreateEmbed::new()
+                        .title(format!("🧠 Semantic Recall: \"{query}\""))
+                        .description(&body[..body.floor_char_boundary(3800)])
+                        .footer(CreateEmbedFooter::new(format!("Vector engine: {kind}")));
+                    let msg = CreateInteractionResponseMessage::new().embed(embed).ephemeral(true);
+                    let _ = cmd.create_response(&ctx.http, CreateInteractionResponse::Message(msg)).await;
+                }
+            }
+            "remind" => {
+                let when_raw = cmd.data.options.iter().find(|o| o.name == "when").and_then(|o| o.value.as_str()).unwrap_or("");
+                let message = cmd.data.options.iter().find(|o| o.name == "message").and_then(|o| o.value.as_str()).unwrap_or("").trim();
+                let repeat_raw = cmd.data.options.iter().find(|o| o.name == "repeat").and_then(|o| o.value.as_str());
+
+                let Some(delay_secs) = parse_duration_secs(when_raw) else {
+                    reply_interaction(&ctx, &cmd, "❌ Invalid `when` duration. Try `10m`, `2h30m`, `1d`, or an ISO timestamp.", true).await;
+                    return;
+                };
+                if message.is_empty() {
+                    reply_interaction(&ctx, &cmd, "❌ Reminder message cannot be empty.", true).await;
+                    return;
+                }
+                let repeat_secs = match repeat_raw {
+                    Some(r) if !r.trim().is_empty() => match parse_duration_secs(r) {
+                        Some(s) if s >= 60 => Some(s),
+                        _ => {
+                            reply_interaction(&ctx, &cmd, "❌ `repeat` must be at least `1m` (e.g. `30m`, `hourly`, `daily`).", true).await;
+                            return;
+                        }
+                    },
+                    _ => None,
+                };
+
+                match self.state.scheduler.add_task(NewTaskRequest {
+                    kind: "reminder".to_string(),
+                    guild_id: cmd.guild_id.map(|g| g.get()),
+                    channel_id: cmd.channel_id.get(),
+                    user_id: cmd.user.id.get(),
+                    payload: message.to_string(),
+                    delay_secs,
+                    interval_secs: repeat_secs,
+                }) {
+                    Ok(task) => {
+                        let repeat_note = match task.interval_secs {
+                            Some(iv) => format!(" (repeats every `{}`)", format_duration_human(iv)),
+                            None => String::new(),
+                        };
+                        reply_interaction(
+                            &ctx,
+                            &cmd,
+                            &format!(
+                                "⏰ Scheduled reminder `{}` for <t:{}:R>{repeat_note}: *{}*",
+                                task.id, task.next_run_epoch, task.payload
+                            ),
+                            false,
+                        )
+                        .await;
+                    }
+                    Err(e) => reply_interaction(&ctx, &cmd, &format!("❌ Failed to schedule reminder: {e}"), true).await,
+                }
+            }
+            "rss" => {
+                let action = cmd.data.options.iter().find(|o| o.name == "action").and_then(|o| o.value.as_str()).unwrap_or("list");
+                match action {
+                    "add" => {
+                        let url = cmd.data.options.iter().find(|o| o.name == "url").and_then(|o| o.value.as_str()).unwrap_or("").trim();
+                        if !(url.starts_with("http://") || url.starts_with("https://")) {
+                            reply_interaction(&ctx, &cmd, "❌ Provide a valid `http://` or `https://` RSS/Atom feed URL.", true).await;
+                            return;
+                        }
+                        let mins = cmd.data.options.iter().find(|o| o.name == "interval_mins").and_then(|o| o.value.as_i64()).unwrap_or(30).clamp(5, 1440) as u64;
+                        match self.state.scheduler.add_task(NewTaskRequest {
+                            kind: "rss".to_string(),
+                            guild_id: cmd.guild_id.map(|g| g.get()),
+                            channel_id: cmd.channel_id.get(),
+                            user_id: cmd.user.id.get(),
+                            payload: url.to_string(),
+                            delay_secs: 5,
+                            interval_secs: Some(mins * 60),
+                        }) {
+                            Ok(task) => reply_interaction(
+                                &ctx,
+                                &cmd,
+                                &format!("📰 Monitoring RSS feed `{}` every **{}m** in <#{}>:\n{}", task.id, mins, task.channel_id, task.payload),
+                                false,
+                            ).await,
+                            Err(e) => reply_interaction(&ctx, &cmd, &format!("❌ Failed to add RSS monitor: {e}"), true).await,
+                        }
+                    }
+                    "remove" => {
+                        let tid = cmd.data.options.iter().find(|o| o.name == "task_id").and_then(|o| o.value.as_str()).unwrap_or("").trim();
+                        if self.state.scheduler.remove_task(tid) {
+                            reply_interaction(&ctx, &cmd, &format!("🗑️ Removed RSS monitor `{tid}`."), false).await;
+                        } else {
+                            reply_interaction(&ctx, &cmd, &format!("ℹ️ No scheduled task found with ID `{tid}`."), true).await;
+                        }
+                    }
+                    _ => {
+                        let tasks: Vec<_> = self
+                            .state
+                            .scheduler
+                            .list_tasks(cmd.guild_id.map(|g| g.get()))
+                            .into_iter()
+                            .filter(|t| t.kind == "rss")
+                            .collect();
+                        if tasks.is_empty() {
+                            reply_interaction(&ctx, &cmd, "ℹ️ No RSS feeds are currently monitored here. Use `/rss add <url>`.", true).await;
+                        } else {
+                            let list = tasks
+                                .iter()
+                                .map(|t| format!("• `{}` in <#{}> (every {}) — {}", t.id, t.channel_id, format_duration_human(t.interval_secs.unwrap_or(1800)), t.payload))
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            reply_interaction(&ctx, &cmd, &format!("**📰 Monitored RSS Feeds**\n{list}"), true).await;
+                        }
+                    }
+                }
+            }
+            "schedule" => {
+                let action = cmd.data.options.iter().find(|o| o.name == "action").and_then(|o| o.value.as_str()).unwrap_or("list");
+                match action {
+                    "stats" => {
+                        let Some(gid) = cmd.guild_id else {
+                            reply_interaction(&ctx, &cmd, "❌ Server stats schedules can only be created inside a server.", true).await;
+                            return;
+                        };
+                        let mins = cmd.data.options.iter().find(|o| o.name == "interval_mins").and_then(|o| o.value.as_i64()).unwrap_or(60).clamp(5, 1440) as u64;
+                        match self.state.scheduler.add_task(NewTaskRequest {
+                            kind: "server_stats".to_string(),
+                            guild_id: Some(gid.get()),
+                            channel_id: cmd.channel_id.get(),
+                            user_id: cmd.user.id.get(),
+                            payload: "Periodic server stats".to_string(),
+                            delay_secs: 5,
+                            interval_secs: Some(mins * 60),
+                        }) {
+                            Ok(task) => reply_interaction(
+                                &ctx,
+                                &cmd,
+                                &format!("📊 Scheduled periodic server stats (`{}`) every **{}m** in <#{}>.", task.id, mins, task.channel_id),
+                                false,
+                            ).await,
+                            Err(e) => reply_interaction(&ctx, &cmd, &format!("❌ Failed to schedule stats: {e}"), true).await,
+                        }
+                    }
+                    "remove" => {
+                        let tid = cmd.data.options.iter().find(|o| o.name == "task_id").and_then(|o| o.value.as_str()).unwrap_or("").trim();
+                        if self.state.scheduler.remove_task(tid) {
+                            reply_interaction(&ctx, &cmd, &format!("🗑️ Cancelled scheduled task `{tid}`."), false).await;
+                        } else {
+                            reply_interaction(&ctx, &cmd, &format!("ℹ️ No scheduled task found with ID `{tid}`."), true).await;
+                        }
+                    }
+                    _ => {
+                        let tasks = self.state.scheduler.list_tasks(cmd.guild_id.map(|g| g.get()));
+                        if tasks.is_empty() {
+                            reply_interaction(&ctx, &cmd, "ℹ️ No background tasks scheduled yet. Use `/remind`, `/rss`, or `/schedule stats`.", true).await;
+                        } else {
+                            let list = tasks
+                                .iter()
+                                .map(|t| {
+                                    let freq = t.interval_secs.map(|s| format!("every {}", format_duration_human(s))).unwrap_or_else(|| "one-shot".to_string());
+                                    let snip = &t.payload[..t.payload.floor_char_boundary(80)];
+                                    format!("• `{}` **[{}]** in <#{}> ({freq}, next <t:{}:R>) — {snip}", t.id, t.kind, t.channel_id, t.next_run_epoch)
+                                })
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            reply_interaction(&ctx, &cmd, &format!("**⏰ Active Scheduled Tasks**\n{list}"), true).await;
+                        }
+                    }
                 }
             }
             "join" => {
@@ -778,7 +1093,8 @@ impl EventHandler for BotHandler {
                     • `/say <message>` — Speak a text prompt into the live voice call\n\
                     • `/leave` — Disconnect from the voice call\n\
                     • `/mode` / `/geminimode` — Switch local LM Studio / Gemini routing\n\
-                    • `/remember` / `/mydata` / `/delmydata` — Encrypted local memory\n\
+                    • `/remember` / `/recall` / `/mydata` / `/delmydata` — Encrypted & semantic memory\n\
+                    • `/remind` / `/rss` / `/schedule` — Background reminders, RSS feeds & server stats\n\
                     • `/clear` / `/status` / `/dashboard` — Context & monitoring",
                     live_model
                 );

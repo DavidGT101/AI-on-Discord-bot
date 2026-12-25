@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::config::AppConfig;
 use crate::llm::{ChatMessage, LlmManager};
 use crate::memory::MemoryManager;
+use crate::scheduler::TaskScheduler;
 use crate::user_filter::UserFilterManager;
 use crate::voice::VoiceManager;
 
@@ -84,6 +85,7 @@ pub struct AppState {
     pub config: RwLock<AppConfig>,
     pub llm: LlmManager,
     pub memory: MemoryManager,
+    pub scheduler: TaskScheduler,
     pub user_filters: UserFilterManager,
     pub voice: Arc<VoiceManager>,
     pub events: RwLock<VecDeque<DashboardEvent>>,
@@ -99,6 +101,7 @@ impl AppState {
     pub fn new(cfg: AppConfig) -> Arc<Self> {
         let llm = LlmManager::new(&cfg);
         let memory = MemoryManager::new(&cfg);
+        let scheduler = TaskScheduler::new(&cfg.scheduler_db_path);
         let user_filters = UserFilterManager::new("user_filters.json");
         let (ws_tx, _) = broadcast::channel(256);
         let voice = Arc::new(VoiceManager::new());
@@ -107,6 +110,7 @@ impl AppState {
             config: RwLock::new(cfg),
             llm,
             memory,
+            scheduler,
             user_filters,
             voice,
             events: RwLock::new(VecDeque::with_capacity(MAX_LOG_EVENTS)),
@@ -292,6 +296,16 @@ impl AppState {
             },
             "voice": self.voice_snapshot(),
             "memory": mem_val,
+            "semantic_memory": {
+                "enabled": cfg.enable_semantic_memory,
+                "provider": cfg.embedding_provider,
+                "top_k": cfg.semantic_top_k,
+            },
+            "scheduler": {
+                "enabled": cfg.enable_scheduler,
+                "task_count": self.scheduler.task_count(),
+                "tick_secs": cfg.scheduler_tick_secs,
+            },
             "native_memory": {
                 "backend": "rust_native",
                 "rss_bytes": rss,

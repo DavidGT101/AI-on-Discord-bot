@@ -39,6 +39,13 @@ pub struct AppConfig {
     pub memory_encryption_key: String,
     pub enable_web_search: bool,
     pub max_search_results: usize,
+    pub enable_semantic_memory: bool,
+    pub embedding_provider: String,
+    pub embedding_model: String,
+    pub semantic_top_k: usize,
+    pub enable_scheduler: bool,
+    pub scheduler_db_path: String,
+    pub scheduler_tick_secs: u64,
     pub system_prompt: String,
 }
 
@@ -75,6 +82,13 @@ fn env_u32(key: &str, default: u32) -> u32 {
 }
 
 fn env_u16(key: &str, default: u16) -> u16 {
+    env::var(key)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(default)
+}
+
+fn env_u64(key: &str, default: u64) -> u64 {
     env::var(key)
         .ok()
         .and_then(|v| v.trim().parse().ok())
@@ -119,6 +133,13 @@ impl AppConfig {
             memory_encryption_key: env_str("MEMORY_ENCRYPTION_KEY", ""),
             enable_web_search: env_bool("ENABLE_WEB_SEARCH", true),
             max_search_results: env_usize("MAX_SEARCH_RESULTS", 4),
+            enable_semantic_memory: env_bool("ENABLE_SEMANTIC_MEMORY", true),
+            embedding_provider: env_str("EMBEDDING_PROVIDER", "local").to_ascii_lowercase(),
+            embedding_model: env_str("EMBEDDING_MODEL", "gemini-embedding-001"),
+            semantic_top_k: env_usize("SEMANTIC_TOP_K", 4).clamp(1, 10),
+            enable_scheduler: env_bool("ENABLE_SCHEDULER", true),
+            scheduler_db_path: env_str("SCHEDULER_DB_PATH", "scheduler.db"),
+            scheduler_tick_secs: env_u64("SCHEDULER_TICK_SECS", 15).clamp(5, 300),
             system_prompt: env_str("SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
         }
     }

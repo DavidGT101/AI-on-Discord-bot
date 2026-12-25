@@ -36,6 +36,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/filters/users", get(handle_get_filters))
         .route("/api/filters/users/add", post(handle_add_filter))
         .route("/api/filters/users/remove", post(handle_remove_filter))
+        .route("/api/scheduler/tasks", get(handle_list_tasks))
+        .route("/api/scheduler/remove", post(handle_remove_task))
         .with_state(state)
 }
 
@@ -483,5 +485,24 @@ async fn handle_remove_filter(State(state): State<Arc<AppState>>, Json(body): Js
         (StatusCode::OK, Json(json!({"success": true, "user_id": uid, "count": count})))
     } else {
         (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("User ID {uid} not found in filter.")})))
+    }
+}
+
+async fn handle_list_tasks(State(state): State<Arc<AppState>>) -> Json<Value> {
+    let tasks = state.scheduler.list_tasks(None);
+    Json(json!({
+        "success": true,
+        "count": tasks.len(),
+        "tasks": tasks,
+    }))
+}
+
+async fn handle_remove_task(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> impl IntoResponse {
+    let id = body["id"].as_str().unwrap_or("").trim();
+    if state.scheduler.remove_task(id) {
+        state.record_event("status", format!("🗑️ Scheduled task cancelled: {id}"), json!({"action": "REMOVE_TASK", "task_id": id}), "info", None);
+        (StatusCode::OK, Json(json!({"success": true, "id": id})))
+    } else {
+        (StatusCode::NOT_FOUND, Json(json!({"success": false, "error": format!("Scheduled task '{id}' not found.")})))
     }
 }

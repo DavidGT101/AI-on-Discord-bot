@@ -621,6 +621,84 @@ impl LlmManager {
             },
         }
     }
+
+    /// Optional API embedding call (`gemini` or `lm_studio`) returning an L2-normalized vector.
+    pub async fn embed_text_via_api(&self, cfg: &AppConfig, text: &str, dim: usize) -> Option<(Vec<f32>, String)> {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        match cfg.embedding_provider.as_str() {
+            "gemini" if cfg.gemini_configured() => {
+                let model = if cfg.embedding_model.is_empty() {
+                    "gemini-embedding-001"
+                } else {
+                    cfg.embedding_model.as_str()
+                };
+                let url = format!(
+                    "https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent?key={}",
+                    cfg.gemini_api_key
+                );
+                let body = json!({
+                    "content": { "parts": [{ "text": &trimmed[..trimmed.floor_char_boundary(2000)] }] },
+                    "outputDimensionality": dim
+                });
+                let resp = self
+                    .http
+                    .post(&url)
+                    .json(&body)
+                    .timeout(Duration::from_secs(6))
+                    .send()
+                    .await
+                    .ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let val: Value = resp.json().await.ok()?;
+                let arr = val["embedding"]["values"].as_array()?;
+                let mut vec: Vec<f32> = arr.iter().filter_map(|v| v.as_f64().map(|f| f as f32)).collect();
+                if vec.is_empty() {
+                    return None;
+                }
+                let norm = vec.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if norm > 0.0 {
+                    for v in &mut vec {
+                        *v /= norm;
+                    }
+                }
+                Some((vec, format!("gemini:{model}")))
+            }
+            "lm_studio" => {
+                let url = format!("{}/embeddings", cfg.lm_studio_base_url.trim_end_matches('/'));
+                let body = json!({
+                    "model": cfg.embedding_model,
+                    "input": &trimmed[..trimmed.floor_char_boundary(2000)]
+                });
+                let mut req = self.http.post(&url).json(&body).timeout(Duration::from_secs(5));
+                if !cfg.lm_studio_api_key.is_empty() {
+                    req = req.bearer_auth(&cfg.lm_studio_api_key);
+                }
+                let resp = req.send().await.ok()?;
+                if !resp.status().is_success() {
+                    return None;
+                }
+                let val: Value = resp.json().await.ok()?;
+                let arr = val["data"][0]["embedding"].as_array()?;
+                let mut vec: Vec<f32> = arr.iter().filter_map(|v| v.as_f64().map(|f| f as f32)).collect();
+                if vec.is_empty() {
+                    return None;
+                }
+                let norm = vec.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if norm > 0.0 {
+                    for v in &mut vec {
+                        *v /= norm;
+                    }
+                }
+                Some((vec, format!("lm_studio:{}", cfg.embedding_model)))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Normalizes incoming image bytes (converting WebP/BMP/GIF to PNG for universal vision compatibility).
